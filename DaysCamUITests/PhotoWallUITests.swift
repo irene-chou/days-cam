@@ -463,6 +463,9 @@ final class PhotoWallUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: shown, object: hide)], timeout: 5),
                        .completed, "8")
         XCTAssertFalse(style.isEnabled, "8 the style page is off while the text is hidden")
+        XCTAssertFalse(app.activityIndicators["對比圖產生中"].exists,
+                       "the old preview stays up while the new one is made, no blank flash")
+        XCTAssertTrue(element("comparisonPreview").exists)
         XCTAssertTrue(app.activityIndicators["對比圖產生中"].waitForNonExistence(timeout: 10))
         shot("comparison-hidden-text")
         hide.tap()
