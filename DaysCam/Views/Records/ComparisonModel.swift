@@ -76,6 +76,7 @@ final class ComparisonModel: ObservableObject, Identifiable {
     private let library: any RecordAlbumLibrary
     private let calendar: Calendar
     private let resolveFont: @MainActor (OverlayStyle) -> ResolvedOverlayFont
+    private let renderer: TemplateRenderer
     private let compose: Compose
     private let save: PhotoExportPipeline.Save
     private let openSettings: (URL) -> Void
@@ -96,6 +97,7 @@ final class ComparisonModel: ObservableObject, Identifiable {
          calendar: Calendar,
          profileChanges: AnyPublisher<CameraProfile?, Never> = Empty().eraseToAnyPublisher(),
          resolveFont: @escaping @MainActor (OverlayStyle) -> ResolvedOverlayFont,
+         renderer: TemplateRenderer = TemplateRenderer(),
          compose: @escaping Compose = ComparisonModel.renderCompose,
          save: @escaping PhotoExportPipeline.Save,
          openSettings: @escaping (URL) -> Void = { UIApplication.shared.open($0) }) {
@@ -106,6 +108,7 @@ final class ComparisonModel: ObservableObject, Identifiable {
         self.library = library
         self.calendar = calendar
         self.resolveFont = resolveFont
+        self.renderer = renderer
         self.compose = compose
         self.save = save
         self.openSettings = openSettings
@@ -138,11 +141,13 @@ final class ComparisonModel: ObservableObject, Identifiable {
     /// The left (top) photo, the one the style page previews.
     var leftPhoto: RecordPhoto? { photos.first { $0.id == leftID } }
 
-    /// The text is hidden, by the sheet or by the record (#718).
-    var hidesText: Bool { hidesTextChoice || profile.showOverlay == false }
+    /// The text, 疊字 and the film date alike, is hidden: by the sheet, or by
+    /// a record with both layers off (#718).
+    var hidesText: Bool { hidesTextChoice || recordHidesText }
 
-    /// The record's 疊字 is off: it reads as hidden and cannot be switched here.
-    var recordHidesText: Bool { profile.showOverlay == false }
+    /// The record has both 疊字 and 底片日期 off: it reads as hidden and
+    /// cannot be switched here.
+    var recordHidesText: Bool { !profile.showOverlay && !profile.showFilmDate }
 
     /// 隱藏文字／顯示文字; the record's own setting stays as it is.
     func toggleHidesText() {
@@ -184,10 +189,18 @@ final class ComparisonModel: ObservableObject, Identifiable {
         return PhotoWallModel.dayMarkTexts(creationDate: date, profile: profile, calendar: calendar).texts[0]
     }
 
+    /// Each tile prints the record's overlay text, the same text the viewer,
+    /// the export and the 文字樣式 panel's preview print (name, date and day
+    /// count as ticked).
     private func tile(_ image: UIImage, photoID: String) -> ComparisonRenderer.Tile {
         let date = photos.first { $0.id == photoID }?.creationDate
-        let filmDate = date.flatMap { PhotoDetailModel.filmDateStamp(for: profile, creationDate: $0, calendar: calendar) }
-        return ComparisonRenderer.Tile(image: image, text: hidesText ? "" : dayText(for: photoID), filmDate: filmDate)
+        let filmDate = hidesText ? nil : date.flatMap {
+            PhotoDetailModel.filmDateStamp(for: profile, creationDate: $0, calendar: calendar)
+        }
+        let text = hidesText ? "" : date.map {
+            renderer.overlayText(profile: profile, capturedAt: $0, calendar: calendar, moment: .photo)
+        } ?? ""
+        return ComparisonRenderer.Tile(image: image, text: text, filmDate: filmDate)
     }
 
     // MARK: - Preview
@@ -198,11 +211,12 @@ final class ComparisonModel: ObservableObject, Identifiable {
     }
 
     /// Loads both photos at screen size and composes them within 1080px off
-    /// the main thread. A result for a pair no longer chosen is dropped.
+    /// the main thread. A result for a pair no longer chosen is dropped. The
+    /// old preview stays on screen until the new one is ready, so 隱藏文字
+    /// does not flash the sheet blank.
     func makePreview() async {
         let key = previewKey
         let (leftID, rightID) = (self.leftID, self.rightID)
-        previewImage = nil
         let target = CGSize(width: Self.previewSourceSide, height: Self.previewSourceSide)
         guard let leftImage = await library.displayImage(id: leftID, targetSize: target),
               let rightImage = await library.displayImage(id: rightID, targetSize: target),

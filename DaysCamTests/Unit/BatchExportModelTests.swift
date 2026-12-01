@@ -574,6 +574,11 @@ final class BatchExportModelTests: XCTestCase {
         await batch.waitForRun()
         XCTAssertEqual(fake.hidesTextCalls, [true, true])
 
+        profile.showFilmDate = true
+        try store.updateAndWait(profile)
+        XCTAssertFalse(batch.recordHidesText, "the film date still shows, so 隱藏文字 can hide it")
+        XCTAssertFalse(batch.hidesText)
+
         profile.showOverlay = true
         try store.updateAndWait(profile)
         XCTAssertFalse(batch.recordHidesText)
@@ -581,8 +586,8 @@ final class BatchExportModelTests: XCTestCase {
     }
 
     /// #679-6, 8: through the real pipeline, every hidden-text photo is baked
-    /// with no text and the record's film date stamp of its own day.
-    func testHiddenTextPipelineBakesNoTextButTheFilmDate() async throws {
+    /// with no text and, since 2026-12-01, no film date stamp either.
+    func testHiddenTextPipelineBakesNoTextNorFilmDate() async throws {
         let (store, created) = try makeStore()
         var profile = created
         profile.showFilmDate = true
@@ -602,10 +607,7 @@ final class BatchExportModelTests: XCTestCase {
         XCTAssertEqual(recorder.calls.count, 2)
         for (call, photo) in zip(recorder.calls, photos) {
             XCTAssertEqual(call.text, "")
-            let date = try XCTUnwrap(photo.creationDate)
-            XCTAssertEqual(call.filmDate, PhotoDetailModel.filmDateStamp(for: profile, creationDate: date,
-                                                                         calendar: calendar))
-            XCTAssertNotNil(call.filmDate)
+            XCTAssertNil(call.filmDate, "\(photo.id)")
         }
         XCTAssertEqual(store.profiles.first { $0.id == profile.id }, profile, "#679-7 the record is unchanged")
     }

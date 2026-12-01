@@ -37,6 +37,7 @@ final class ComparisonModelTests: XCTestCase {
     private func profile(showFilmDate: Bool = false) -> CameraProfile {
         var profile = CameraProfile(name: "小寶", startDate: DateFixture.components(2026, 1, 1))
         profile.showFilmDate = showFilmDate
+        profile.showOverlay = true
         return profile
     }
 
@@ -71,6 +72,32 @@ final class ComparisonModelTests: XCTestCase {
 
     /// 5: the preview puts the earliest on the left and the latest on the
     /// right, each with its own day count, composed within 1080 off the main thread.
+    /// Each tile prints what the viewer and the export print: with the
+    /// name and date ticked, both appear next to the day count.
+    func testTilesPrintTheRecordsOverlayText() async {
+        var profile = profile()
+        profile.showName = true
+        profile.showDate = true
+        let log = ComposeLog()
+        let model = makeModel(library: makeLibrary(), profile: profile, log: log)
+        await model.makePreview()
+        guard let capturedAt = DateFixture.date(2026, 1, 1, hour: 15) else { return XCTFail("fixture date") }
+        let expected = TemplateRenderer().overlayText(profile: profile, capturedAt: capturedAt,
+                                                      calendar: calendar, moment: .photo)
+        XCTAssertEqual(log.all.first?.left, expected)
+        XCTAssertTrue(expected.contains("小寶") && expected.contains("第 1 天"), expected)
+    }
+
+    /// 疊字 off for the record: the tiles print nothing.
+    func testTilesPrintNothingWithTheOverlayOff() async {
+        var profile = profile()
+        profile.showOverlay = false
+        let log = ComposeLog()
+        let model = makeModel(library: makeLibrary(), profile: profile, log: log)
+        await model.makePreview()
+        XCTAssertEqual(log.all.first?.left, "")
+    }
+
     func testPreviewHasEarliestLeftAndLatestRight() async {
         let log = ComposeLog()
         let model = makeModel(library: makeLibrary(), log: log)
@@ -95,11 +122,12 @@ final class ComparisonModelTests: XCTestCase {
         XCTAssertEqual(log.all.first?.filmDate, true)
     }
 
-    /// #740-8: 隱藏文字 prints no day count on either tile; a record with 疊字
-    /// off already reads as hidden and the sheet cannot switch it.
+    /// #740-8: 隱藏文字 prints neither the text nor the film date on either
+    /// tile; a record with both layers off already reads as hidden and the
+    /// sheet cannot switch it.
     func testHidingTextBlanksBothTiles() async {
         let log = ComposeLog()
-        let model = makeModel(library: makeLibrary(), log: log)
+        let model = makeModel(library: makeLibrary(), profile: profile(showFilmDate: true), log: log)
         let key = model.previewKey
         model.toggleHidesText()
         XCTAssertTrue(model.hidesText, "8")
@@ -107,6 +135,7 @@ final class ComparisonModelTests: XCTestCase {
         await model.makePreview()
         XCTAssertEqual(log.all.last?.left, "", "8")
         XCTAssertEqual(log.all.last?.right, "", "8")
+        XCTAssertEqual(log.all.last?.filmDate, false, "8 the film date is hidden too")
         model.toggleHidesText()
         XCTAssertFalse(model.hidesText)
 
@@ -117,6 +146,12 @@ final class ComparisonModelTests: XCTestCase {
         XCTAssertTrue(hidden.recordHidesText)
         hidden.toggleHidesText()
         XCTAssertFalse(hidden.hidesTextChoice, "8 the record's setting is not the sheet's to change")
+
+        var filmDateOnly = profile(showFilmDate: true)
+        filmDateOnly.showOverlay = false
+        let switchable = makeModel(library: makeLibrary(), profile: filmDateOnly)
+        XCTAssertFalse(switchable.recordHidesText, "the film date still shows, so 隱藏文字 can hide it")
+        XCTAssertFalse(switchable.hidesText)
     }
 
     /// #740-9: a record change from the style page redraws the preview.
