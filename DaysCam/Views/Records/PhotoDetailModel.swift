@@ -186,13 +186,14 @@ final class PhotoDetailModel: ObservableObject {
     /// `source` with `profile`'s overlay for `photo`'s own moment baked in,
     /// the way the batch preview shows it; `source` itself when the photo
     /// has no date or baking fails.
-    /// With `hidesText` (隱藏文字, #679) only the film date stamp is drawn.
+    /// With `hidesText` (隱藏文字, #679) nothing is drawn: neither the text
+    /// nor the film date stamp.
     static func markedImage(_ source: UIImage, photo: RecordPhoto, profile: CameraProfile, calendar: Calendar,
                             renderer: TemplateRenderer, font: ResolvedOverlayFont, hidesText: Bool = false,
                             bake: @escaping Bake) async -> UIImage {
         guard let date = photo.creationDate else { return source }
         let text = hidesText ? "" : renderer.overlayText(profile: profile, capturedAt: date, calendar: calendar, moment: .photo)
-        let filmDate = filmDateStamp(for: profile, creationDate: date, calendar: calendar)
+        let filmDate = hidesText ? nil : filmDateStamp(for: profile, creationDate: date, calendar: calendar)
         let style = profile.style
         let placement = profile.position
         let baked = await Task.detached(priority: .userInitiated) {

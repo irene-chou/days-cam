@@ -63,13 +63,13 @@ final class BatchExportModel: ObservableObject, Identifiable {
     /// 隱藏文字 (#679): the preview and the export leave out the day count,
     /// date and name. Lives only as long as the sheet; never written to the record.
     @Published private(set) var hidesTextChoice = false
-    /// Whether the text is left out now: the sheet's own 隱藏文字, or a record
-    /// whose 疊字 layer is off (#718), which reads as already hidden and cannot
-    /// be switched.
-    var hidesText: Bool { hidesTextChoice || profile?.showOverlay == false }
-    /// Whether the record itself hides the text (#718): 隱藏文字 is then on
-    /// and not tappable.
-    var recordHidesText: Bool { profile?.showOverlay == false }
+    /// Whether the text, 疊字 and the film date alike, is left out now: the
+    /// sheet's own 隱藏文字, or a record with both layers off (#718), which
+    /// reads as already hidden and cannot be switched.
+    var hidesText: Bool { hidesTextChoice || recordHidesText }
+    /// Whether the record itself shows neither 疊字 nor 底片日期 (#718):
+    /// 隱藏文字 is then on and not tappable.
+    var recordHidesText: Bool { profile.map { !$0.showOverlay && !$0.showFilmDate } ?? false }
 
     /// Called once when the sheet ends.
     var onFinish: (Outcome) -> Void = { _ in }

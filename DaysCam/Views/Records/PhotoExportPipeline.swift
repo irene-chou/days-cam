@@ -74,8 +74,8 @@ final class PhotoExportPipeline {
     /// is what was on screen at the press.
     ///
     /// - Parameters:
-    ///   - hidesText: 隱藏文字 on the export sheet (#679): the day count, date
-    ///     and name are left out; the film date stamp still follows the record.
+    ///   - hidesText: 隱藏文字 on the export sheet (#679): the day count, date,
+    ///     name and the film date stamp are all left out.
     ///   - progress: the original's download progress, 0...1.
     func export(photo: RecordPhoto,
                 profile: CameraProfile,
@@ -87,7 +87,7 @@ final class PhotoExportPipeline {
         let style = profile.style
         let placement = profile.position
         let font = resolveFont(style)
-        let filmDate = PhotoDetailModel.filmDateStamp(for: profile, creationDate: date, calendar: calendar)
+        let filmDate = hidesText ? nil : PhotoDetailModel.filmDateStamp(for: profile, creationDate: date, calendar: calendar)
 
         let original: UIImage
         do {

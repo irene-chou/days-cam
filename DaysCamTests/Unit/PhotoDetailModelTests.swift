@@ -434,9 +434,9 @@ final class PhotoDetailModelTests: XCTestCase {
         XCTAssertTrue(rig.announced.messages.isEmpty)
     }
 
-    /// 6: with 隱藏文字 the bake gets no text and the film date stamp, as
-    /// the record has it on.
-    func testHiddenTextBakesNoTextAndKeepsTheFilmDate() async throws {
+    /// 6: with 隱藏文字 the bake gets no text and no film date stamp, even
+    /// with the record's film date on (2026-12-01).
+    func testHiddenTextBakesNoTextAndNoFilmDate() async throws {
         try await assertHiddenTextExport(showsFilmDate: true)
     }
 
@@ -464,11 +464,8 @@ final class PhotoDetailModelTests: XCTestCase {
         XCTAssertEqual(rig.recorder.calls.count, 1, file: file, line: line)
         let call = try XCTUnwrap(rig.recorder.calls.first)
         XCTAssertEqual(call.text, "", "no day count, date or name", file: file, line: line)
-        let photo = try XCTUnwrap(rig.model.currentPhoto)
-        let expected = PhotoDetailModel.filmDateStamp(for: profile, creationDate: try XCTUnwrap(photo.creationDate),
-                                                      calendar: calendar)
-        XCTAssertEqual(call.filmDate, expected, file: file, line: line)
-        XCTAssertEqual(call.filmDate != nil, showsFilmDate, file: file, line: line)
+        XCTAssertNil(call.filmDate, "隱藏文字 hides the film date too (film date \(showsFilmDate))",
+                     file: file, line: line)
         XCTAssertEqual(rig.saves.count, 1, file: file, line: line)
         XCTAssertEqual(rig.model.toastState?.message, "已匯出", file: file, line: line)
     }
