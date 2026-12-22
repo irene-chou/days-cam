@@ -35,24 +35,24 @@ final class ViewfinderLevelModelTests: XCTestCase {
         XCTAssertEqual(left, -3, accuracy: 0.001)
     }
 
-    /// #711-1: front-back lean beyond 25° from upright hides it.
+    /// #711-1: front-back lean beyond 45° from upright hides it (2026-12-22).
     func test_711_1_pitchLimit() throws {
         func lean(_ degrees: Double) -> LevelGravity {
             let radians = degrees * .pi / 180
             return LevelGravity(x: 0, y: -cos(radians), z: sin(radians))
         }
-        XCTAssertNotNil(ViewfinderLevelModel.angle(gravity: lean(20), rotation: .portrait))
-        XCTAssertNil(ViewfinderLevelModel.angle(gravity: lean(30), rotation: .portrait))
-        XCTAssertNil(ViewfinderLevelModel.angle(gravity: lean(-30), rotation: .portrait))
+        XCTAssertNotNil(ViewfinderLevelModel.angle(gravity: lean(40), rotation: .portrait))
+        XCTAssertNil(ViewfinderLevelModel.angle(gravity: lean(50), rotation: .portrait))
+        XCTAssertNil(ViewfinderLevelModel.angle(gravity: lean(-50), rotation: .portrait))
         // Landscape held upright leans the same way.
-        let landscape = LevelGravity(x: -cos(20 * Double.pi / 180), y: 0, z: sin(20 * Double.pi / 180))
+        let landscape = LevelGravity(x: -cos(40 * Double.pi / 180), y: 0, z: sin(40 * Double.pi / 180))
         XCTAssertNotNil(ViewfinderLevelModel.angle(gravity: landscape, rotation: .landscapeTopLeft))
-        let landscapeFar = LevelGravity(x: -cos(30 * Double.pi / 180), y: 0, z: sin(30 * Double.pi / 180))
+        let landscapeFar = LevelGravity(x: -cos(50 * Double.pi / 180), y: 0, z: sin(50 * Double.pi / 180))
         XCTAssertNil(ViewfinderLevelModel.angle(gravity: landscapeFar, rotation: .landscapeTopLeft))
-        // Hysteresis: 25.5° passes only when it was already upright.
-        XCTAssertNil(ViewfinderLevelModel.angle(gravity: lean(25.5), rotation: .portrait))
-        XCTAssertNotNil(ViewfinderLevelModel.angle(gravity: lean(25.5), rotation: .portrait, wasUpright: true))
-        XCTAssertNil(ViewfinderLevelModel.angle(gravity: lean(26.5), rotation: .portrait, wasUpright: true))
+        // Hysteresis: 45.5° passes only when it was already upright.
+        XCTAssertNil(ViewfinderLevelModel.angle(gravity: lean(45.5), rotation: .portrait))
+        XCTAssertNotNil(ViewfinderLevelModel.angle(gravity: lean(45.5), rotation: .portrait, wasUpright: true))
+        XCTAssertNil(ViewfinderLevelModel.angle(gravity: lean(46.5), rotation: .portrait, wasUpright: true))
     }
 
     func test_687_1_pointingDownOrUp_isNil() {
@@ -91,7 +91,7 @@ final class ViewfinderLevelModelTests: XCTestCase {
 
     func test_687_2_displayStateMachine() {
         var state = LevelDisplayState(holdDuration: 1)
-        XCTAssertEqual(state.update(angle: 8, now: 0), .hidden)
+        XCTAssertEqual(state.update(angle: 12, now: 0), .hidden)
         XCTAssertEqual(state.update(angle: 4, now: 0.1), .visible(angle: 4))
         XCTAssertEqual(state.update(angle: 0.5, now: 0.2), .level)
         XCTAssertEqual(state.update(angle: 0.5, now: 1.1), .level, "still within the hold")
@@ -104,21 +104,44 @@ final class ViewfinderLevelModelTests: XCTestCase {
     func test_687_2_levelThenBeyondLimitHidesAtOnce() {
         var state = LevelDisplayState(holdDuration: 1)
         XCTAssertEqual(state.update(angle: 0, now: 0), .level)
-        XCTAssertEqual(state.update(angle: 8, now: 0.1), .hidden)
+        XCTAssertEqual(state.update(angle: 12, now: 0.1), .hidden)
         XCTAssertEqual(state.update(angle: nil, now: 0.2), .hidden)
     }
 
-    /// #711-2: 4° shows, 7° hides; once showing, 5.5° stays and 6.5° hides.
+    /// #711-2 (widened 2026-12-22): 9° shows, 12° hides; once showing, 10.5°
+    /// stays and 11.5° hides.
     func test_711_2_rollLimitAndHysteresis() {
         var state = LevelDisplayState(holdDuration: 1)
-        XCTAssertEqual(state.update(angle: 4, now: 0), .visible(angle: 4))
-        XCTAssertEqual(state.update(angle: 7, now: 0.1), .hidden)
+        XCTAssertEqual(state.update(angle: 9, now: 0), .visible(angle: 9))
+        XCTAssertEqual(state.update(angle: 12, now: 0.1), .hidden)
 
-        XCTAssertEqual(state.update(angle: 5.5, now: 0.2), .hidden, "not showing: 5° limit")
-        XCTAssertEqual(state.update(angle: 4.5, now: 0.3), .visible(angle: 4.5))
-        XCTAssertEqual(state.update(angle: 5.5, now: 0.4), .visible(angle: 5.5), "showing: 6° limit")
-        XCTAssertEqual(state.update(angle: 6.5, now: 0.5), .hidden)
-        XCTAssertEqual(state.update(angle: 5.5, now: 0.6), .hidden, "back to the 5° limit")
+        XCTAssertEqual(state.update(angle: 10.5, now: 0.2), .hidden, "not showing: 10° limit")
+        XCTAssertEqual(state.update(angle: 9.5, now: 0.3), .visible(angle: 9.5))
+        XCTAssertEqual(state.update(angle: 10.5, now: 0.4), .visible(angle: 10.5), "showing: 11° limit")
+        XCTAssertEqual(state.update(angle: 11.5, now: 0.5), .hidden)
+        XCTAssertEqual(state.update(angle: 10.5, now: 0.6), .hidden, "back to the 10° limit")
+    }
+
+    /// 2026-12-22: by default level stays on screen, yellow, however long it is held.
+    func test_levelStaysByDefault() {
+        var state = LevelDisplayState()
+        XCTAssertEqual(state.update(angle: 0.5, now: 0), .level)
+        XCTAssertEqual(state.refresh(now: 60), .level)
+        XCTAssertNil(state.holdRemaining(now: 60), "no fade is scheduled")
+    }
+
+    /// 2026-12-22: the line follows a tilt quickly: 60 Hz, and a 5° step is
+    /// within 0.5° after 0.2 s of readings (30 Hz with 0.2 s needed ~0.6 s).
+    func test_levelFollowsATiltQuickly() {
+        XCTAssertEqual(ViewfinderLevelModel.sampleInterval, 1.0 / 60, accuracy: 1e-9)
+        XCTAssertLessThanOrEqual(ViewfinderLevelModel.smoothingTimeConstant, 0.06)
+        let source = FakeSource()
+        let model = ViewfinderLevelModel(source: source, now: { 0 })
+        model.setConditions(LevelConditions(isSwitchOn: true))
+        source.handler?(gravity(tilt: 0))
+        for _ in 0..<12 { source.handler?(gravity(tilt: 5)) }
+        guard case .visible(let angle) = model.display else { return XCTFail("\(model.display)") }
+        XCTAssertGreaterThan(angle, 4.5, "caught up within 12 readings")
     }
 
     func test_714_fadeDurations() {
@@ -131,7 +154,7 @@ final class ViewfinderLevelModelTests: XCTestCase {
         XCTAssertEqual(CameraTheme.focusYellow, Color(red: 1, green: 0.84, blue: 0.04))
     }
 
-    func test_687_2_modelShowsAndHoldsWithInjectedClock() {
+    func test_687_2_modelShowsAndKeepsLevelWithInjectedClock() {
         var time = 0.0
         let source = FakeSource()
         let model = ViewfinderLevelModel(source: source, now: { time })
@@ -145,9 +168,9 @@ final class ViewfinderLevelModelTests: XCTestCase {
         // Smoothing pulls toward level over a few readings.
         for _ in 0..<60 { source.handler?(gravity(tilt: 0)) }
         XCTAssertEqual(model.display, .level)
-        time = 1.5
+        time = 60
         model.refresh()
-        XCTAssertEqual(model.display, .hidden)
+        XCTAssertEqual(model.display, .level, "level does not fade (2026-12-22)")
     }
 
     // MARK: - 3: when it runs

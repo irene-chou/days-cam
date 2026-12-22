@@ -19,14 +19,14 @@ protocol LevelSource: AnyObject {
     func stop()
 }
 
-/// The real source: device motion at 30 Hz on the main queue.
+/// The real source: device motion at 60 Hz on the main queue.
 @MainActor
 final class CoreMotionLevelSource: LevelSource {
     private let manager = CMMotionManager()
 
     func start(_ handler: @escaping @MainActor (LevelGravity) -> Void) {
         guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
-        manager.deviceMotionUpdateInterval = 1.0 / 30
+        manager.deviceMotionUpdateInterval = ViewfinderLevelModel.sampleInterval
         manager.startDeviceMotionUpdates(to: .main) { motion, _ in
             guard let gravity = motion?.gravity else { return }
             MainActor.assumeIsolated {
@@ -75,15 +75,16 @@ enum LevelDisplay: Equatable {
     case level
 }
 
-/// When the level shows (#687-3, #711): within 5° of level it shows the tilt,
-/// within 1° it is level and stays for `holdDuration` before fading, beyond
-/// 5° (or without an angle) it hides at once. Once showing, it keeps showing
-/// out to 6° so it does not flicker at the edge. After the hold it stays
-/// hidden until the phone leaves the 1° band again.
+/// When the level shows (#687-3, #711, widened 2026-12-22): within 10° of
+/// level it shows the tilt, within 1° it is level, beyond 10° (or without an
+/// angle) it hides at once. Once showing, it keeps showing out to 11° so it
+/// does not flicker at the edge. Level stays on screen by default; a finite
+/// `holdDuration` fades it after that long, and it then stays hidden until
+/// the phone leaves the 1° band again.
 struct LevelDisplayState {
-    static let visibleLimit = 5.0
+    static let visibleLimit = 10.0
     /// The wider limit while already in range, against flicker at the edge.
-    static let hiddenLimit = 6.0
+    static let hiddenLimit = 11.0
     static let levelLimit = 1.0
 
     var holdDuration: TimeInterval
@@ -92,7 +93,7 @@ struct LevelDisplayState {
     private var isExpired = false
     private var isInRange = false
 
-    init(holdDuration: TimeInterval = 1) {
+    init(holdDuration: TimeInterval = .infinity) {
         self.holdDuration = holdDuration
     }
 
@@ -177,14 +178,19 @@ final class ViewfinderLevelModel: ObservableObject {
     private var expiryTask: Task<Void, Never>?
 
     /// How far the phone may lean front or back from upright and still show
-    /// the level, in degrees (#711-1).
-    nonisolated static let uprightLimit = 25.0
+    /// the level, in degrees (#711-1; 25° → 45° on 2026-12-22).
+    nonisolated static let uprightLimit = 45.0
 
-    /// Low-pass weight of a new reading at 30 Hz, about a 0.2 s time constant.
-    private static let smoothing = (1.0 / 30) / (0.2 + 1.0 / 30)
+    /// Seconds between sensor readings: 60 Hz (30 Hz until 2026-12-22).
+    nonisolated static let sampleInterval = 1.0 / 60
+    /// Low-pass time constant: 0.06 s keeps hand shake out while following
+    /// a tilt within a few frames (0.2 s until 2026-12-22 lagged visibly).
+    nonisolated static let smoothingTimeConstant = 0.06
+    /// Low-pass weight of a new reading.
+    private static let smoothing = sampleInterval / (smoothingTimeConstant + sampleInterval)
 
     init(source: LevelSource,
-         holdDuration: TimeInterval = 1,
+         holdDuration: TimeInterval = .infinity,
          now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.source = source
         self.now = now
