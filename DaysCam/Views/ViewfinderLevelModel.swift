@@ -78,9 +78,8 @@ enum LevelDisplay: Equatable {
 /// When the level shows (#687-3, #711, widened 2026-12-22): within 10° of
 /// level it shows the tilt, within 1° it is level, beyond 10° (or without an
 /// angle) it hides at once. Once showing, it keeps showing out to 11° so it
-/// does not flicker at the edge. Level stays on screen by default; a finite
-/// `holdDuration` fades it after that long, and it then stays hidden until
-/// the phone leaves the 1° band again.
+/// does not flicker at the edge. Level stays for `holdDuration` before
+/// fading, and it then stays hidden until the phone leaves the 1° band again.
 struct LevelDisplayState {
     static let visibleLimit = 10.0
     /// The wider limit while already in range, against flicker at the edge.
@@ -93,7 +92,7 @@ struct LevelDisplayState {
     private var isExpired = false
     private var isInRange = false
 
-    init(holdDuration: TimeInterval = .infinity) {
+    init(holdDuration: TimeInterval = 1) {
         self.holdDuration = holdDuration
     }
 
@@ -190,7 +189,7 @@ final class ViewfinderLevelModel: ObservableObject {
     private static let smoothing = sampleInterval / (smoothingTimeConstant + sampleInterval)
 
     init(source: LevelSource,
-         holdDuration: TimeInterval = .infinity,
+         holdDuration: TimeInterval = 1,
          now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.source = source
         self.now = now

@@ -122,12 +122,12 @@ final class ViewfinderLevelModelTests: XCTestCase {
         XCTAssertEqual(state.update(angle: 10.5, now: 0.6), .hidden, "back to the 10° limit")
     }
 
-    /// 2026-12-22: by default level stays on screen, yellow, however long it is held.
-    func test_levelStaysByDefault() {
+    /// By default level holds for 1 second, then fades.
+    func test_levelFadesAfterOneSecondByDefault() {
         var state = LevelDisplayState()
         XCTAssertEqual(state.update(angle: 0.5, now: 0), .level)
-        XCTAssertEqual(state.refresh(now: 60), .level)
-        XCTAssertNil(state.holdRemaining(now: 60), "no fade is scheduled")
+        XCTAssertEqual(state.holdRemaining(now: 0.4) ?? -1, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(state.refresh(now: 1.1), .hidden)
     }
 
     /// 2026-12-22: the line follows a tilt quickly: 60 Hz, and a 5° step is
@@ -154,7 +154,7 @@ final class ViewfinderLevelModelTests: XCTestCase {
         XCTAssertEqual(CameraTheme.focusYellow, Color(red: 1, green: 0.84, blue: 0.04))
     }
 
-    func test_687_2_modelShowsAndKeepsLevelWithInjectedClock() {
+    func test_687_2_modelShowsAndHoldsWithInjectedClock() {
         var time = 0.0
         let source = FakeSource()
         let model = ViewfinderLevelModel(source: source, now: { time })
@@ -168,9 +168,9 @@ final class ViewfinderLevelModelTests: XCTestCase {
         // Smoothing pulls toward level over a few readings.
         for _ in 0..<60 { source.handler?(gravity(tilt: 0)) }
         XCTAssertEqual(model.display, .level)
-        time = 60
+        time = 1.5
         model.refresh()
-        XCTAssertEqual(model.display, .level, "level does not fade (2026-12-22)")
+        XCTAssertEqual(model.display, .hidden)
     }
 
     // MARK: - 3: when it runs
