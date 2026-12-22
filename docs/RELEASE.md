@@ -15,7 +15,7 @@
 
 ## 建置與上傳
 
-版本規則：功能升次版、修正升修訂版（`chore/bump-<版本>`，CI 全套測試），`CURRENT_PROJECT_VERSION` 每個新版本從 1 開始（升版 PR 一併歸 1），同一版本重新上傳才 +1（`chore/build-<號>`，同樣跑 CI 全套）。升版 PR 內文必附「此版本的新增功能」段落（繁中、給使用者看的 App Store「新功能」文案，≤4000 字，一行一項、不寫卡號與技術細節），人類直接貼到 App Store Connect（使用者 2026-10-23 指示）。送審前用 Organizer 的 Generate Privacy Report 核對 `PrivacyInfo.xcprivacy`（只申報 UserDefaults CA92.1、FileTimestamp C617.1），多出別的類別交 Lead 改程式。
+版本規則：功能升次版、修正升修訂版，`CURRENT_PROJECT_VERSION` 每個新版本從 1 開始（升版 PR 一併歸 1），同一版本重新上傳才 +1。改版號或 build 號一律開 `release/<版本>-<build 號>` 分支（例如 `release/2.1.0-1`、`release/2.0.0-2`），CI 只對 `release/` 前綴跑全套測試（使用者 2026-11-27 指示）。升版 PR 內文必附「此版本的新增功能」段落（繁中、給使用者看的 App Store「新功能」文案，≤4000 字，一行一項、不寫卡號與技術細節），人類直接貼到 App Store Connect（使用者 2026-10-23 指示）。送審前用 Organizer 的 Generate Privacy Report 核對 `PrivacyInfo.xcprivacy`（只申報 UserDefaults CA92.1、FileTimestamp C617.1），多出別的類別交 Lead 改程式。
 
 GUI：Xcode 選「Any iOS Device (arm64)」→ Product → Archive → Organizer → Distribute App → App Store Connect，自動簽名。
 
@@ -132,6 +132,7 @@ DaysCam 幫你的照片標出「第幾天」。設定一個起始日——寶寶
 ・想分享時再匯出：另存一張印上天數的新照片，可批次匯出、可隱藏文字
 ・十款文字樣式一鍵套用，另有底片日期戳記；大圖直接看到套用後的樣子，底列「文字樣式」鍵可隨時調整
 ・天數的算法與寫法都在相簿編輯頁設定
+・照片牆自動挑出最早與最新的照片，一鍵做成前後對比圖
 ・相機新增水平儀，音量鍵與相機控制鈕可當快門
 ・原有的相簿、起始日與樣式都會保留；之前拍的照片會出現在你最後使用的相簿
 ・第一次進入相簿時會詢問「照片」權限，用來讀取「照片」App 裡對應的相簿
