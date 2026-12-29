@@ -98,7 +98,11 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
         return RecordAlbumLogic.merge(primary, fallbackIDs.compactMap(visibleImage))
     }
 
+    /// How many times `photoCount` was asked, for tests of caching.
+    private(set) var photoCountCalls = 0
+
     func photoCount(albumIdentifier: String?, fallbackIDs: [String]) -> Int? {
+        photoCountCalls += 1
         guard RecordReadMode(status: status) != .none else { return nil }
         return photos(albumIdentifier: albumIdentifier, fallbackIDs: fallbackIDs).count
     }

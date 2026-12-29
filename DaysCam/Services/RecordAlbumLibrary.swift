@@ -99,6 +99,10 @@ protocol RecordAlbumLibrary {
     /// The user's regular albums in the Photos app's order. Empty unless
     /// access is full.
     func userAlbums() -> [AlbumSummary]
+    /// The title of the user's regular album `identifier`, or `nil` when it is
+    /// unknown or access is not full. Cheaper than searching `userAlbums()`,
+    /// which counts every album's photos.
+    func albumTitle(identifier: String?) -> String?
     /// The ids of every asset in the album, without the fallback ids. Empty
     /// unless access is full, or when the album is unknown (#680).
     func assetIDs(inAlbum albumIdentifier: String) -> Set<String>
@@ -134,6 +138,11 @@ protocol RecordAlbumLibrary {
 
 extension RecordAlbumLibrary {
     func startCaching(ids: [String], targetSize: CGSize) {}
+
+    func albumTitle(identifier: String?) -> String? {
+        guard let identifier else { return nil }
+        return userAlbums().first { $0.id == identifier }?.title
+    }
 
     /// Test doubles without albums hold nothing in any album.
     func assetIDs(inAlbum albumIdentifier: String) -> Set<String> { [] }
@@ -255,8 +264,22 @@ final class SystemRecordAlbumLibrary: RecordAlbumLibrary {
     }
 
     func photoCount(albumIdentifier: String?, fallbackIDs: [String]) -> Int? {
-        guard RecordReadMode(status: authorizationStatus()) != .none else { return nil }
+        let mode = RecordReadMode(status: authorizationStatus())
+        guard mode != .none else { return nil }
+        // Without fallback ids there is nothing to merge: the fetch result's
+        // count avoids reading every asset on the main thread.
+        if mode == .album, fallbackIDs.isEmpty {
+            guard let album = Self.album(identifier: albumIdentifier) else { return 0 }
+            return PHAsset.fetchAssets(in: album, options: Self.imageOptions).count
+        }
         return photos(albumIdentifier: albumIdentifier, fallbackIDs: fallbackIDs).count
+    }
+
+    func albumTitle(identifier: String?) -> String? {
+        guard authorizationStatus() == .authorized,
+              let album = Self.album(identifier: identifier),
+              album.assetCollectionType == .album, album.assetCollectionSubtype == .albumRegular else { return nil }
+        return album.localizedTitle ?? ""
     }
 
     func userAlbums() -> [AlbumSummary] {
