@@ -225,11 +225,36 @@ final class RecordListModel: ObservableObject {
 
     /// "今天第 N 天 · M 張" (FR-16.2).
     func subtitle(for profile: CameraProfile) -> String {
-        let count = library.photoCount(albumIdentifier: profile.albumIdentifier,
-                                       fallbackIDs: profile.fallbackAssetIDs)
+        let count = photoCount(for: profile)
         let countText = count.map { "\($0) 張" } ?? Self.unknownCountText
         return "\(dayCountText(for: profile)) · \(countText)"
     }
+
+    /// The library's count for `profile`, read once per `libraryRevision`:
+    /// the list re-renders on every push and pop (its `path` is published),
+    /// and reading every record's album on the main thread each time made
+    /// opening and leaving the editor stall.
+    private func photoCount(for profile: CameraProfile) -> Int? {
+        if countCacheRevision != libraryRevision {
+            countCache = [:]
+            countCacheRevision = libraryRevision
+        }
+        let key = CountKey(status: library.authorizationStatus(), albumIdentifier: profile.albumIdentifier,
+                           fallbackIDs: profile.fallbackAssetIDs)
+        if let cached = countCache[key] { return cached }
+        let count = library.photoCount(albumIdentifier: key.albumIdentifier, fallbackIDs: key.fallbackIDs)
+        countCache[key] = count
+        return count
+    }
+
+    private struct CountKey: Hashable {
+        let status: PHAuthorizationStatus
+        let albumIdentifier: String?
+        let fallbackIDs: [String]
+    }
+
+    private var countCache: [CountKey: Int?] = [:]
+    private var countCacheRevision = -1
 
     /// Today's elapsed amount in the record's own units and wording; a start
     /// date still ahead reads as the countdown without "今天" (FR-16.3).
@@ -559,8 +584,8 @@ final class RecordListModel: ObservableObject {
         case .denied, .restricted:
             return .needsSettings(title: "需要「照片」權限")
         default:
-            let bound = library.userAlbums().first { $0.id == profile.albumIdentifier }
-            return .available(title: bound?.title ?? Self.createAlbumTitle(forRecordNamed: profile.name))
+            let bound = library.albumTitle(identifier: profile.albumIdentifier)
+            return .available(title: bound ?? Self.createAlbumTitle(forRecordNamed: profile.name))
         }
     }
 
@@ -572,8 +597,8 @@ final class RecordListModel: ObservableObject {
 
     /// Delete confirmation text for `profile` (FR-16.5).
     func deletionMessage(for profile: CameraProfile) -> String {
-        if let bound = library.userAlbums().first(where: { $0.id == profile.albumIdentifier }) {
-            return "只從 DaysCam 移除。「照片」App 裡的「\(bound.title)」和裡面的照片都會保留。"
+        if let bound = library.albumTitle(identifier: profile.albumIdentifier) {
+            return "只從 DaysCam 移除。「照片」App 裡的「\(bound)」和裡面的照片都會保留。"
         }
         return Self.deletionMessageWithoutAlbum
     }

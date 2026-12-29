@@ -76,6 +76,29 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertEqual(model.rows.first { $0.name == "小寶" }?.subtitle, "今天第 10 天 · 5 張")
     }
 
+    /// Re-rendering the list (every push and pop) reuses the counts; a
+    /// library change or a new status reads them again.
+    func testRowsReadCountsOncePerLibraryRevision() async throws {
+        let store = makeStore()
+        try addRecord("小寶", to: store, albumIdentifier: "album-1")
+        let library = FakeRecordAlbumLibrary(status: .authorized, assets: photos(2),
+                                             albums: [.init(id: "album-1", title: "寶寶", assetIDs: ["p1"])])
+        let model = makeModel(store: store, library: library)
+        _ = model.rows
+        let reads = library.photoCountCalls
+        _ = model.rows
+        model.edit(id: store.profiles[0].id)
+        _ = model.rows
+        XCTAssertEqual(library.photoCountCalls, reads)
+
+        _ = try await library.addAssets(["p2"], albumIdentifier: "album-1", albumTitle: "寶寶")
+        model.reloadLibrary()
+        XCTAssertEqual(model.rows.first { $0.name == "小寶" }?.subtitle, "今天第 10 天 · 2 張")
+
+        library.status = .denied
+        XCTAssertEqual(model.rows.first { $0.name == "小寶" }?.subtitle, "今天第 10 天 · —")
+    }
+
     /// #640-6: under limited access each row counts only its record's visible
     /// fallback ids, the same photos its wall shows.
     func testLimitedSubtitleCountMatchesTheWall() throws {
