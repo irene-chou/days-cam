@@ -886,7 +886,18 @@ extension CameraScreenModel {
         // Only the capture's ID is kept for the timing log, so a pending save
         // timeout does not hold the full-resolution photo in memory.
         let timingID = CaptureTiming.timingID(of: image)
+        let flightID = UUID()
         pipelineQueue.async {
+            // The flight starts from a quick downscale of the photo as
+            // delivered, before the slower upright redraw and crop below:
+            // waiting for them left the viewfinder live for ~0.7s after the
+            // shutter, then a still of it popped up, which read as a freeze.
+            // The viewfinder already shows the crop, and the flight fills it.
+            let flightImage = Self.flightImage(of: image)
+            DispatchQueue.main.async {
+                self.captureFlights.append(CaptureFlight(id: flightID, image: flightImage,
+                                                         profileID: destination.profileID))
+            }
             // A 12MP wide-gamut redraw can be ~100MB; release it between
             // rapid presses (PRD 0.1 acceptance 10.22).
             let upright = autoreleasepool {
@@ -895,6 +906,7 @@ extension CameraScreenModel {
             guard let upright else {
                 CaptureTiming.discard(id: timingID)
                 DispatchQueue.main.async {
+                    self.markFlightFailed(id: flightID)
                     self.reportPhotoFailure(message: "照片處理失敗，請再試一次。", showsSettingsAction: false)
                     self.saveCoordinator.photoDidFinish()
                 }
@@ -904,14 +916,10 @@ extension CameraScreenModel {
             // something the thumbnail or the flight should hold on to.
             let thumbnail = Self.thumbnail(of: upright)
             CaptureTiming.mark(.baked, id: timingID)
-            let flightImage = Self.thumbnail(of: upright, maxDimension: Self.flightImageMaxDimension)
-            let flightID = UUID()
 
-            // The flight starts as soon as the photo is ready, in parallel
-            // with the library write (issue #148).
+            // The library write runs in parallel with the flight (issue #148).
             DispatchQueue.main.async {
-                self.captureFlights.append(CaptureFlight(id: flightID, image: flightImage, thumbnail: thumbnail,
-                                                         profileID: destination.profileID))
+                self.setFlightThumbnail(thumbnail, id: flightID)
                 self.saveCoordinator.enqueueSave { finished in
                     self.startSave(upright, destination: destination, flightID: flightID,
                                    timingID: timingID, finished: finished)
@@ -1077,6 +1085,22 @@ extension CameraScreenModel {
 
     /// Longest side of the picture used for the flight animation, in points.
     static let flightImageMaxDimension: CGFloat = 300
+
+    /// The flight's picture of a photo as delivered: a subsampled decode
+    /// (`preparingThumbnail`) when available, then drawn upright at
+    /// `flightImageMaxDimension` — far cheaper than redrawing all 12MP first.
+    static func flightImage(of image: UIImage, scale: CGFloat = UIScreen.main.scale) -> UIImage {
+        let targetPixels = flightImageMaxDimension * scale
+        let largestSide = max(image.size.width, image.size.height) * image.scale
+        var source = image
+        if largestSide > targetPixels {
+            let ratio = targetPixels / largestSide
+            let size = CGSize(width: image.size.width * image.scale * ratio,
+                              height: image.size.height * image.scale * ratio)
+            source = image.preparingThumbnail(of: size) ?? image
+        }
+        return thumbnail(of: source, maxDimension: flightImageMaxDimension, scale: scale)
+    }
 
     /// Longest side of the corner thumbnail, in points. The tile is 44pt and
     /// aspect-fills, so 88pt keeps the short side at 44pt or more down to a
@@ -1340,14 +1364,15 @@ struct CaptureFlight: Identifiable {
     let id: UUID
     /// ~600px copy used for the animation.
     let image: UIImage
-    /// 88px copy that becomes `latestThumbnailImage` once the flight lands.
-    let thumbnail: UIImage
+    /// 88px copy that becomes `latestThumbnailImage` once the flight lands;
+    /// set once the photo is upright and cropped, before its save starts.
+    fileprivate(set) var thumbnail: UIImage?
     /// The record the photo was taken for; `nil` when unknown.
     let profileID: UUID?
     fileprivate(set) var status: Status = .saving
     fileprivate(set) var hasLanded = false
 
-    init(id: UUID = UUID(), image: UIImage, thumbnail: UIImage, profileID: UUID? = nil) {
+    init(id: UUID = UUID(), image: UIImage, thumbnail: UIImage? = nil, profileID: UUID? = nil) {
         self.id = id
         self.image = image
         self.thumbnail = thumbnail
@@ -1376,6 +1401,11 @@ extension CameraScreenModel {
         commitFlightIfFinished(at: index)
     }
 
+    fileprivate func setFlightThumbnail(_ thumbnail: UIImage, id: UUID) {
+        guard let index = captureFlights.firstIndex(where: { $0.id == id }) else { return }
+        captureFlights[index].thumbnail = thumbnail
+    }
+
     fileprivate func markFlightFailed(id: UUID) {
         guard let index = captureFlights.firstIndex(where: { $0.id == id }) else { return }
         captureFlights[index].status = .failed
@@ -1387,8 +1417,8 @@ extension CameraScreenModel {
     private func commitFlightIfFinished(at index: Int) {
         let flight = captureFlights[index]
         guard flight.status == .saved, flight.hasLanded else { return }
-        if flight.profileID == nil || flight.profileID == selectedProfileID {
-            latestThumbnailImage = flight.thumbnail
+        if let thumbnail = flight.thumbnail, flight.profileID == nil || flight.profileID == selectedProfileID {
+            latestThumbnailImage = thumbnail
             thumbnailLandingCount += 1
         }
         captureFlights.remove(at: index)

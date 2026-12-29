@@ -1537,22 +1537,23 @@ final class CameraScreenModelTests: XCTestCase {
         model.processCapturedImage(large, destination: destination(of: try XCTUnwrap(model.profile)))
 
         // Downscaling a 2000×1600 bitmap is slow on a loaded runner.
-        waitUntil({ model.captureFlights.count == 1 }, timeout: 10)
+        waitUntil({ model.captureFlights.first?.thumbnail != nil }, timeout: 10)
         let flight = try XCTUnwrap(model.captureFlights.first)
+        let flightThumbnail = try XCTUnwrap(flight.thumbnail)
         // 128.2: points are `maxDimension`; pixels are points * the screen
         // scale, once (not squared by the renderer's own scale).
         let scale = UIScreen.main.scale
         func pixels(_ image: UIImage) -> CGSize {
             CGSize(width: image.cgImage?.width ?? 0, height: image.cgImage?.height ?? 0)
         }
-        let thumbnailPixels = pixels(flight.thumbnail)
+        let thumbnailPixels = pixels(flightThumbnail)
         let flightPixels = pixels(flight.image)
         XCTAssertEqual(max(thumbnailPixels.width, thumbnailPixels.height),
                        CameraScreenModel.thumbnailMaxDimension * scale, accuracy: 1, "128.2")
         XCTAssertEqual(max(flightPixels.width, flightPixels.height),
                        CameraScreenModel.flightImageMaxDimension * scale, accuracy: 1, "128.2")
-        XCTAssertEqual(flight.thumbnail.scale, scale)
-        XCTAssertEqual(max(flight.thumbnail.size.width, flight.thumbnail.size.height),
+        XCTAssertEqual(flightThumbnail.scale, scale)
+        XCTAssertEqual(max(flightThumbnail.size.width, flightThumbnail.size.height),
                        CameraScreenModel.thumbnailMaxDimension, accuracy: 1)
     }
 

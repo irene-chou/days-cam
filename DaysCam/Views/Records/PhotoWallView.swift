@@ -652,6 +652,10 @@ struct PhotoWallView: View {
             .accessibilityIdentifier("addPhotosButton")
             Spacer()
             Button {
+                // Hidden under the camera: re-reading the album on each save
+                // ran on the main thread mid capture flight and made it
+                // stutter. `cameraDidClose` reads once and follows again.
+                model.stopObservingLibrary()
                 camera = CameraSession(model: makeCameraModel(model.profileID))
             } label: {
                 HStack(spacing: 6) {
@@ -679,6 +683,7 @@ struct PhotoWallView: View {
         cameraReturnRecordID = nil
         if !listModel.cameraDidClose(openedFrom: model.profileID, selected: selected) {
             model.reload()
+            model.startObservingLibrary()
         }
     }
 

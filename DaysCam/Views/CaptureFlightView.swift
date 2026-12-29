@@ -45,7 +45,12 @@ struct CaptureFlightView: View {
             .scaledToFill()
             .frame(width: frame.width, height: frame.height)
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .shadow(color: CameraTheme.flightShadow, radius: phase == .lifted ? 16 : 0, x: 0, y: phase == .lifted ? 6 : 0)
+            // Drops at once when the flight starts: blurring a shadow for a
+            // frame that changes size every animation step stuttered.
+            .animation(phase == .flown ? nil : .easeOut(duration: Self.liftDuration)) { content in
+                content.shadow(color: CameraTheme.flightShadow, radius: phase == .lifted ? 16 : 0,
+                               x: 0, y: phase == .lifted ? 6 : 0)
+            }
             .position(x: frame.midX, y: frame.midY)
             .opacity(isHidden ? 0 : 1)
             .task { await play() }
