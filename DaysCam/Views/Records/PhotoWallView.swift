@@ -656,6 +656,7 @@ struct PhotoWallView: View {
                 // ran on the main thread mid capture flight and made it
                 // stutter. `cameraDidClose` reads once and follows again.
                 model.stopObservingLibrary()
+                listModel.pauseLibraryUpdates()
                 camera = CameraSession(model: makeCameraModel(model.profileID))
             } label: {
                 HStack(spacing: 6) {
@@ -681,6 +682,7 @@ struct PhotoWallView: View {
     private func cameraDidClose() {
         let selected = cameraReturnRecordID ?? model.profileID
         cameraReturnRecordID = nil
+        listModel.resumeLibraryUpdates()
         if !listModel.cameraDidClose(openedFrom: model.profileID, selected: selected) {
             model.reload()
             model.startObservingLibrary()

@@ -99,6 +99,29 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertEqual(model.rows.first { $0.name == "小寶" }?.subtitle, "今天第 10 天 · —")
     }
 
+    /// While the camera is up the list never reads the library: a change or
+    /// a newly bound album keeps the last count until the camera closes.
+    func testPausedListKeepsLastCountsUntilResumed() async throws {
+        let store = makeStore()
+        let record = try addRecord("小寶", to: store)
+        let library = FakeRecordAlbumLibrary(status: .authorized, assets: photos(2),
+                                             albums: [.init(id: "album-1", title: "寶寶", assetIDs: ["p1", "p2"])])
+        let model = makeModel(store: store, library: library)
+        XCTAssertEqual(model.rows.first { $0.id == record.id }?.subtitle, "今天第 10 天 · 0 張")
+
+        model.pauseLibraryUpdates()
+        var bound = try XCTUnwrap(store.profiles.first { $0.id == record.id })
+        bound.albumIdentifier = "album-1"
+        try store.updateAndWait(bound)
+        model.reloadLibrary()
+        let reads = library.photoCountCalls
+        XCTAssertEqual(model.rows.first { $0.id == record.id }?.subtitle, "今天第 10 天 · 0 張")
+        XCTAssertEqual(library.photoCountCalls, reads)
+
+        model.resumeLibraryUpdates()
+        XCTAssertEqual(model.rows.first { $0.id == record.id }?.subtitle, "今天第 10 天 · 2 張")
+    }
+
     /// #640-6: under limited access each row counts only its record's visible
     /// fallback ids, the same photos its wall shows.
     func testLimitedSubtitleCountMatchesTheWall() throws {

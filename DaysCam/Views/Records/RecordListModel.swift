@@ -193,13 +193,38 @@ final class RecordListModel: ObservableObject {
         let changes = library.changes()
         changesTask = Task { [weak self] in
             for await _ in changes {
-                self?.libraryRevision += 1
+                self?.reloadLibrary()
             }
         }
     }
 
+    /// While the camera is up the list is hidden under it: a library read
+    /// then (a save's change, a record bound to its first album) blocked the
+    /// main thread on the Photos daemon, which is busy writing that very
+    /// photo, and froze the capture flight mid-air. Counts keep their last
+    /// value until `resumeLibraryUpdates()`.
+    func pauseLibraryUpdates() {
+        isLibraryPaused = true
+    }
+
+    /// The camera closed: re-reads once if the library changed meanwhile.
+    func resumeLibraryUpdates() {
+        isLibraryPaused = false
+        if libraryChangedWhilePaused {
+            libraryChangedWhilePaused = false
+            libraryRevision += 1
+        }
+    }
+
+    private var isLibraryPaused = false
+    private var libraryChangedWhilePaused = false
+
     /// Re-reads counts, e.g. when the list appears again.
     func reloadLibrary() {
+        guard !isLibraryPaused else {
+            libraryChangedWhilePaused = true
+            return
+        }
         libraryRevision += 1
     }
 
@@ -242,10 +267,18 @@ final class RecordListModel: ObservableObject {
         let key = CountKey(status: library.authorizationStatus(), albumIdentifier: profile.albumIdentifier,
                            fallbackIDs: profile.fallbackAssetIDs)
         if let cached = countCache[key] { return cached }
+        if isLibraryPaused, let last = lastCounts[profile.id] {
+            libraryChangedWhilePaused = true
+            return last
+        }
         let count = library.photoCount(albumIdentifier: key.albumIdentifier, fallbackIDs: key.fallbackIDs)
         countCache[key] = count
+        lastCounts[profile.id] = count
         return count
     }
+
+    /// Each record's newest count, shown while updates are paused.
+    private var lastCounts: [UUID: Int?] = [:]
 
     private struct CountKey: Hashable {
         let status: PHAuthorizationStatus
