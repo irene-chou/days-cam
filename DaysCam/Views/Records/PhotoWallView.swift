@@ -271,6 +271,10 @@ struct PhotoWallView: View {
                                     }
                                 }
                             }
+                            // The lazy grid's own height is an estimate until
+                            // every row is built; a wrong one leaves the wall
+                            // a row off the newest photo (#774).
+                            .frame(height: Self.gridHeight(count: section.cells.count, side: side), alignment: .top)
                         }
                     }
                     .padding(.horizontal, Self.columnSpacing)
@@ -365,6 +369,13 @@ struct PhotoWallView: View {
             return
         }
         if let index = slide.index(at: finger, in: ids, tolerance: side) { model.dragSelection(to: index) }
+    }
+
+    /// The height of a section of `count` squares, known without building its
+    /// rows (#774).
+    static func gridHeight(count: Int, side: CGFloat) -> CGFloat {
+        let rows = CGFloat((count + columnCount - 1) / columnCount)
+        return rows * side + max(0, rows - 1) * columnSpacing
     }
 
     /// The square side that fits three columns in `width` (FR-17.3).
