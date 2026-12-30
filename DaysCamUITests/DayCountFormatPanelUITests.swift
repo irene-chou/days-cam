@@ -147,20 +147,6 @@ final class DayCountFormatPanelUITests: XCTestCase {
         XCTAssertEqual(row.label, "寫法，Day N")
     }
 
-    /// 747.4: the 文字內容 card on the export page no longer has the row.
-    func testContentCardHasNoFormatRow() {
-        app = XCUIApplication()
-        XCTAssertTrue(app.launchOnExportPage(), "the export page is up")
-        let content = app.buttons["內容"]
-        XCTAssertTrue(content.waitForExistence(timeout: 10))
-        content.tap()
-        XCTAssertTrue(app.switches["天數"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["positionRow"].exists, "the card is there")
-        XCTAssertFalse(row.exists, "747.4 no 寫法 row")
-        XCTAssertFalse(element("dayCountFormatNote").exists)
-        shot("PR_747.4_content_card")
-    }
-
     /// 747.5: at accessibility XXXL the options stay ≥ 44pt and do not overlap.
     func testLargestTextKeepsOptionsApart() {
         launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])

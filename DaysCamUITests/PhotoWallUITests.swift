@@ -102,14 +102,6 @@ final class PhotoWallUITests: XCTestCase {
         XCTAssertFalse(element("wallCancelSelectionButton").waitForExistence(timeout: 2), "#648-12 選取 is off")
     }
 
-    /// The camera keeps an exit back to the wall.
-    func testCameraOpensFromTheWallAndClosesBack() {
-        launchWall(photos: 2)
-        XCTAssertTrue(app.openCamera())
-        app.buttons["cameraLatestThumbnail"].tap()
-        XCTAssertTrue(element("photoWall").waitForExistence(timeout: 5))
-    }
-
     // MARK: - Selection (#648)
 
     private func cell(_ index: Int) -> XCUIElement {

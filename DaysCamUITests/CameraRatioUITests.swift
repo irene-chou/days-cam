@@ -70,6 +70,19 @@ final class CameraRatioUITests: XCTestCase {
                        "ratio reads \(label), got \(ratioButton.label)", file: file, line: line)
     }
 
+    /// The HUD sits 12pt in from the picture's bottom-left corner; where the
+    /// picture runs behind the bottom bar (9:16) it sits 12pt above
+    /// 「返回圖庫」 instead (#724-6).
+    private func assertHUDInBottomLeft(_ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        let picture = viewfinder.frame
+        let frame = hud.frame
+        let thumbnail = element("cameraLatestThumbnail").frame
+        XCTAssertEqual(frame.minX - picture.minX, 12, accuracy: 2, "\(message) 12pt from the left", file: file, line: line)
+        let floor = min(picture.maxY, thumbnail.minY)
+        XCTAssertEqual(floor - frame.maxY, 12, accuracy: 2, "\(message) 12pt above \(floor)", file: file, line: line)
+        XCTAssertFalse(frame.intersects(thumbnail), "\(message) clear of 返回圖庫", file: file, line: line)
+    }
+
     // MARK: - 2: the ratio key
 
     /// 2: 3:4 → 1:1 → 9:16 → 3:4; the choice survives a relaunch.
@@ -93,8 +106,8 @@ final class CameraRatioUITests: XCTestCase {
 
     // MARK: - 4, 8: the viewfinder at each ratio
 
-    /// 4: the viewfinder has the chosen ratio's shape and the day HUD sits
-    /// inside it (#724); 8: one screenshot per ratio, plus the tools capsule
+    /// 4: the viewfinder has the chosen ratio's shape and the day HUD hugs
+    /// its bottom-left corner (#724-6); 8: one screenshot per ratio, plus the tools capsule
     /// open.
     func test_712_4_viewfinderFollowsTheRatio() {
         launchCamera()
@@ -109,6 +122,7 @@ final class CameraRatioUITests: XCTestCase {
             XCTAssertEqual(frame.width, app.frame.width, accuracy: 1, "712-4 \(label) full width")
             assertOnScreen(hud, "724 \(label) the HUD is drawn")
             XCTAssertTrue(frame.contains(hud.frame), "724 \(label) HUD \(hud.frame) in \(frame)")
+            assertHUDInBottomLeft("724-6 \(label)")
             assertOnScreen(ratioButton, "\(label) ratio key")
             assertOnScreen(app.buttons["快門"], "\(label) shutter")
             shot("ratio_\(label.replacingOccurrences(of: ":", with: "x"))")

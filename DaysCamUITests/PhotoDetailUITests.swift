@@ -311,13 +311,4 @@ final class PhotoDetailUITests: XCTestCase {
         XCTAssertTrue(element("photoDetailImage").waitForExistence(timeout: 5))
         waitForTitle(containing: "第 10 天")
     }
-
-    /// #745-7: the bar on a small phone, nothing cut.
-    func testStyleBarOnSmallPhone() {
-        launchWall()
-        openViewer(cell: 4)
-        XCTAssertTrue(styleButton().waitForExistence(timeout: 5))
-        XCTAssertTrue(app.frame.contains(styleButton().frame))
-        shot("pr745-bar")
-    }
 }

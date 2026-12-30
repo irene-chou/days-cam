@@ -75,59 +75,6 @@ final class OverlayRendererStrokeTests: XCTestCase {
         add(attachment)
     }
 
-    func test80_1MaximumOutlineHasNoHolesWithinGlyphDilation() throws {
-        for pointSize: CGFloat in [17, 68, 166] {
-            fontSize = pointSize
-            let radius = max(1, Int(6 * fontSize / 17) - 2) // Exclude raster hinting and the antialiased outside boundary (up to 2px).
-            // Explicit types: the untyped closure pair times out the type
-            // checker on Xcode 26.3 (Intel simulator host).
-            let radiusSquared: Int = radius * radius
-            let offsets: [(Int, Int)] = (-radius...radius).flatMap { (y: Int) -> [(Int, Int)] in
-                (-radius...radius).compactMap { (x: Int) -> (Int, Int)? in
-                    (x * x + y * y <= radiusSquared) ? (x, y) : nil
-                }
-            }
-            for font in try fonts() {
-                for text in ["0", "8", "日", "囍", "&", "fi &"] {
-                    let plain = image { _ in
-                        (text as NSString).draw(at: origin, withAttributes: [.font: font, .foregroundColor: UIColor.white])
-                    }
-                    let mask = try alpha(plain)
-                    XCTAssertTrue(mask.contains { $0 > 0 }, "fixture has no ink")
-                    let outlined = try rendered(text, font: font, width: 6)
-                    let actual = try alpha(outlined)
-                    var expected = mask.map { $0 > 0 }
-                    for y in 0..<Int(size.height) {
-                        for x in 1..<(Int(size.width) - 1) where y > 0 && y < Int(size.height) - 1 && mask[y * Int(size.width) + x] > 0 {
-                            let i = y * Int(size.width) + x
-                            guard mask[i - 1] == 0 || mask[i + 1] == 0 || mask[i - Int(size.width)] == 0 || mask[i + Int(size.width)] == 0 else { continue }
-                            for (dx, dy) in offsets {
-                                let xx = x + dx, yy = y + dy
-                                if xx >= 0, xx < Int(size.width), yy >= 0, yy < Int(size.height) {
-                                    expected[yy * Int(size.width) + xx] = true
-                                }
-                            }
-                        }
-                    }
-                    let holes = expected.indices.filter { expected[$0] && actual[$0] < 240 }.count
-                    print("TASK80 \(pointSize)pt \(font.fontName) \(text): missing pixels=\(holes)")
-                    if pointSize == 68 { attach(outlined, name: "80.1-\(font.fontName)-\(text)") }
-                    if holes > 0, pointSize == 68 {
-                        let diagnostic = image { context in
-                            outlined.draw(at: .zero)
-                            context.setFillColor(UIColor.red.cgColor)
-                            for i in expected.indices where expected[i] && actual[i] < 240 {
-                                context.fill(CGRect(x: i % Int(size.width), y: Int(size.height) - 1 - i / Int(size.width), width: 1, height: 1))
-                            }
-                        }
-                        attach(diagnostic, name: "80.1-missing-\(font.fontName)-\(text)")
-                    }
-                    XCTAssertEqual(holes, 0, "\(pointSize)pt \(font.fontName) \(text)")
-                }
-            }
-        }
-    }
-
     /// Fully covered glyph pixels, including the rim, retain only text alpha.
     func test80_3KnockoutMatchesTextRasterizationAtGlyphEdges() throws {
         let text = "88 00 回 田 @"

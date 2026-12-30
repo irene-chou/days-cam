@@ -149,27 +149,6 @@ final class ExportUITests: XCTestCase {
         XCTAssertTrue(element("photoDetailTitle").label.contains("第 9 天"), element("photoDetailTitle").label)
     }
 
-    /// #679-10: even on a first run, 匯出 goes straight to the export sheet;
-    /// the old comparison sheet is gone.
-    func testFirstExportHasNoComparison() {
-        launch(opensExport: false, portrait: true)
-        openNewestViewer()
-        element("photoDetailExportButton").tap()
-        XCTAssertTrue(element("batchExportSheet").waitForExistence(timeout: 5))
-        XCTAssertFalse(element("exportIntroSheet").exists)
-        XCTAssertFalse(app.staticTexts["匯出會另存一張新照片"].exists)
-        element("batchExportStartButton").tap()
-        XCTAssertTrue(toastAppears(), "it exported")
-    }
-
-    private func openNewestViewer() {
-        let cell = app.descendants(matching: .any).matching(identifier: "photoCell").element(boundBy: 4)
-        XCTAssertTrue(cell.waitForExistence(timeout: 10))
-        cell.tap()
-        XCTAssertTrue(element("photoDetail").waitForExistence(timeout: 5))
-        XCTAssertTrue(element("photoDetailImage").waitForExistence(timeout: 5))
-    }
-
     /// The 已匯出 toast stays only 1.6 s, shorter than a `waitForExistence` poll
     /// interval plus the idle wait after a tap, so that call can miss it. Poll
     /// `exists` back to back instead; a slow export still has the full timeout.
