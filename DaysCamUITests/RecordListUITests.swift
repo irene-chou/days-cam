@@ -94,6 +94,8 @@ final class RecordListUITests: XCTestCase {
 
         let first = app.descendants(matching: .any).matching(identifier: "recordRow").element(boundBy: 0)
         first.swipeLeft()
+        XCTAssertTrue(app.buttons["刪除"].waitForExistence(timeout: 3))
+        shot("record-swipe-actions")
         app.buttons["刪除"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '只從 DaysCam 移除。'")).firstMatch
             .waitForExistence(timeout: 3), "6 the dialog title and what is kept")

@@ -219,6 +219,8 @@ struct RecordListView: View {
                         } label: {
                             Text("刪除")
                         }
+                        // The stack's tint would paint this like 編輯 (#776).
+                        .tint(SelectionActionButton.destructive)
                         .accessibilityIdentifier("recordDeleteButton")
                     }
                     Button {
