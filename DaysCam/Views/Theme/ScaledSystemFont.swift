@@ -4,18 +4,23 @@ import SwiftUI
 /// size (#782): `size` is what it measures at the default setting, and it
 /// grows or shrinks with `textStyle` from there.
 private struct ScaledSystemFont: ViewModifier {
-    @ScaledMetric private var size: CGFloat
+    /// The text style's scale in percent. Scaling 100 instead of `size`
+    /// itself keeps the default setting exact: `@ScaledMetric` rounds its
+    /// value to whole pixels, which turns 12.5pt into 12.67pt on a 3x screen.
+    @ScaledMetric private var percent: CGFloat
+    private let size: CGFloat
     private let weight: Font.Weight
     private let monospacedDigit: Bool
 
     init(size: CGFloat, weight: Font.Weight, textStyle: Font.TextStyle, monospacedDigit: Bool) {
-        _size = ScaledMetric(wrappedValue: size, relativeTo: textStyle)
+        _percent = ScaledMetric(wrappedValue: 100, relativeTo: textStyle)
+        self.size = size
         self.weight = weight
         self.monospacedDigit = monospacedDigit
     }
 
     func body(content: Content) -> some View {
-        let font = Font.system(size: size, weight: weight)
+        let font = Font.system(size: size * percent / 100, weight: weight)
         return content.font(monospacedDigit ? font.monospacedDigit() : font)
     }
 }
