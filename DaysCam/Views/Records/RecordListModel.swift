@@ -426,7 +426,9 @@ final class RecordListModel: ObservableObject {
             lastError = ProfileStoreError.limitReached(limit: ProfileStore.profileLimit)
             return
         }
-        var newProfile = CameraProfile(name: store.uniqueName(base: Self.newRecordPlaceholder),
+        // The very first record is named like the old seeded one (#763).
+        draftPlaceholder = profiles.isEmpty ? ProfileStore.defaultProfileName : Self.newRecordPlaceholder
+        var newProfile = CameraProfile(name: store.uniqueName(base: draftPlaceholder),
                                        startDate: calculator.currentDateComponents(),
                                        showName: true,
                                        showOverlay: false)
@@ -446,6 +448,8 @@ final class RecordListModel: ObservableObject {
     }
 
     private var draftPreviousSelectedID: UUID?
+    /// The name the open draft shows greyed out and is stored under until typed over.
+    private(set) var draftPlaceholder = RecordListModel.newRecordPlaceholder
 
     private func profile(id: UUID?) -> CameraProfile? {
         guard let id else { return nil }
@@ -477,7 +481,7 @@ final class RecordListModel: ObservableObject {
     private func discardDraft() {
         guard let id = draftID else { return }
         draftID = nil
-        try? store.delete(id: id)
+        try? store.discardUnconfirmed(id: id)
         if let previous = draftPreviousSelectedID, profiles.contains(where: { $0.id == previous }) {
             store.select(id: previous)
         }
@@ -487,7 +491,7 @@ final class RecordListModel: ObservableObject {
     /// empty name field.
     func rulesModel(for profile: CameraProfile) -> RulesTabModel {
         let model = makeRulesModel(profile)
-        if isDraft(profile.id) { model.beginUntitled(placeholder: Self.newRecordPlaceholder) }
+        if isDraft(profile.id) { model.beginUntitled(placeholder: draftPlaceholder) }
         return model
     }
 

@@ -1,8 +1,9 @@
 import XCTest
 
-/// TASK-119: a fresh install starts with the profile 我的相簿 and the name on
-/// the photo. With `DAYSCAM_UI_SHOT_DIR` in the test runner's environment the
-/// B′ screenshots are also written there for the PR.
+/// #763: a fresh install starts with an empty 相簿 list and a bubble pointing
+/// at 「＋」; the first record is named 我的相簿 and opens without the keyboard.
+/// With `DAYSCAM_UI_SHOT_DIR` in the test runner's environment the B′
+/// screenshots are also written there for the PR.
 final class DefaultProfileNameUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -10,7 +11,13 @@ final class DefaultProfileNameUITests: XCTestCase {
         super.setUp()
         continueAfterFailure = false
         app = XCUIApplication()
-        XCTAssertTrue(app.launchOnExportPage(), "the export page is up")
+        // No -UITestSkipOnboarding: that keeps the old seeded 我的相簿.
+        app.launchArguments += ["-UITestFreshProfiles", UUID().uuidString, "-UITestRecordPhotos", "0"]
+        app.launch()
+    }
+
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
     private func shot(_ name: String) {
@@ -26,31 +33,41 @@ final class DefaultProfileNameUITests: XCTestCase {
         }
     }
 
-    /// The overlay on the export preview (the title above it also says 第 N 天).
-    private var overlayText: XCUIElement {
-        app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier IN %@", ["overlayText", "overlayTextDraggable"])).firstMatch
+    /// #763-4: empty state and bubble, no footer; the bubble opens 新增相簿 with
+    /// no keyboard; the checkmark leaves one record and no bubble.
+    func testFirstRunGuidesToThePlusAndCreatesTheFirstRecord() {
+        XCTAssertTrue(element("recordListEmptyState").waitForExistence(timeout: 10), "4 empty state")
+        XCTAssertTrue(element("firstRecordTip").exists, "4 bubble")
+        XCTAssertFalse(element("recordListFooter").exists, "4 no footer")
+        XCTAssertFalse(element("recordRow").exists)
+        shot("PR_763_1_empty_with_tip")
+
+        element("firstRecordTip").tap()
+        XCTAssertTrue(element("recordEditor").waitForExistence(timeout: 5), "4 the bubble opens 新增相簿")
+        let nameField = app.textFields.firstMatch
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        XCTAssertEqual(nameField.placeholderValue, "我的相簿", "3 first record placeholder")
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 1.5), "4 no keyboard")
+        shot("PR_763_2_new_record_no_keyboard")
+
+        app.buttons["createRecordButton"].tap()
+        XCTAssertTrue(element("wallEmptyState").waitForExistence(timeout: 10), "4 the new record opened")
+        app.navigationBars.buttons.firstMatch.tap()
+        let row = element("recordRow")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.hasPrefix("我的相簿"), "4 the record is 我的相簿: \(row.label)")
+        XCTAssertFalse(element("firstRecordTip").exists, "4 the bubble is gone")
+        XCTAssertFalse(element("recordListEmptyState").exists)
     }
 
-    /// 119.1／119.3: a fresh record's preview leads with the default name, and
-    /// the 內容 tab's 名稱 switch (on by default) turns it off. The camera's
-    /// top bar chip and the profile edit page (119.2) left in #621.
-    func testFreshInstallShowsTheDefaultNameAndCanTurnItOff() {
-        XCTAssertTrue(overlayText.waitForExistence(timeout: 5))
-        XCTAssertTrue(overlayText.label.hasPrefix("我的相簿 第 "), "119.1 preview: \(overlayText.label)")
-        shot("PR_119.1_iPhone16_preview")
-
-        // 155.1／119.2: the 內容 tab's 名稱 switch is on by default and turns off.
-        let content = app.buttons["內容"]
-        XCTAssertTrue(content.waitForExistence(timeout: 5))
-        content.tap()
-        let nameSwitch = app.switches["名稱"]
-        XCTAssertTrue(nameSwitch.waitForExistence(timeout: 5))
-        XCTAssertEqual(nameSwitch.value as? String, "1", "119.2 on")
-        nameSwitch.tap()
-        XCTAssertEqual(nameSwitch.value as? String, "0")
-        XCTAssertTrue(overlayText.waitForExistence(timeout: 3))
-        XCTAssertTrue(overlayText.label.hasPrefix("第 "), "119.3 back to day count only: \(overlayText.label)")
-        shot("PR_119.3_iPhone16_nameoff")
+    /// #763-5: backing out of the new record's editor discards it.
+    func testBackingOutOfTheFirstRecordShowsTheEmptyStateAgain() {
+        XCTAssertTrue(element("firstRecordTip").waitForExistence(timeout: 10))
+        app.buttons["新增相簿"].tap()
+        XCTAssertTrue(element("recordEditor").waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(element("recordListEmptyState").waitForExistence(timeout: 5), "5 empty state again")
+        XCTAssertTrue(element("firstRecordTip").exists, "5 bubble again")
+        XCTAssertFalse(element("recordRow").exists)
     }
 }
