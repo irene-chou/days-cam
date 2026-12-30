@@ -214,6 +214,172 @@ final class RecordAlbumLibraryTests: XCTestCase {
         ])
     }
 
+    // MARK: Call records (#773)
+
+    private func countingLibrary() -> FakeRecordAlbumLibrary {
+        FakeRecordAlbumLibrary(assets: [asset("a", day: 1)],
+                               albums: [.init(id: "alb", title: "x", assetIDs: ["a"])])
+    }
+
+    /// #773-1: each read counts its calls; `photoCount`'s own read is not a
+    /// `photos` call.
+    func test_reads_areCounted_photoCountIsNotAPhotosCall() {
+        let library = countingLibrary()
+        for _ in 0..<3 { _ = library.photos(albumIdentifier: "alb", fallbackIDs: []) }
+        for _ in 0..<2 { _ = library.userAlbums() }
+        for _ in 0..<4 { _ = library.assetIDs(inAlbum: "alb") }
+        _ = library.photoCount(albumIdentifier: "alb", fallbackIDs: [])
+        XCTAssertEqual(library.photosCalls, 3)
+        XCTAssertEqual(library.userAlbumsCalls, 2)
+        XCTAssertEqual(library.assetIDsCalls, 4)
+        XCTAssertEqual(library.photoCountCalls, 1)
+    }
+
+    /// #773-1: `photos` is counted in every read mode.
+    func test_photosCalls_countsEveryReadMode() {
+        for status in [PHAuthorizationStatus.authorized, .limited, .denied] {
+            let library = FakeRecordAlbumLibrary(status: status)
+            _ = library.photos(albumIdentifier: nil, fallbackIDs: [])
+            XCTAssertEqual(library.photosCalls, 1, "\(status.rawValue)")
+        }
+    }
+
+    private func requestImages(_ library: FakeRecordAlbumLibrary) async throws {
+        _ = await library.thumbnail(id: "a", targetSize: CGSize(width: 10, height: 10))
+        _ = await library.thumbnail(id: "b", targetSize: CGSize(width: 20, height: 30))
+        _ = await library.displayImage(id: "c", targetSize: CGSize(width: 40, height: 50))
+        _ = await library.displayImage(id: "a", targetSize: CGSize(width: 60, height: 70))
+        _ = try await library.fullImage(id: "b", progress: { _ in })
+        _ = try await library.fullImage(id: "a", progress: { _ in })
+        // Through the protocol, as the views call it.
+        let abstract: any RecordAlbumLibrary = library
+        abstract.startCaching(ids: ["a", "b"], targetSize: CGSize(width: 80, height: 80))
+        abstract.startCaching(ids: ["c"], targetSize: CGSize(width: 90, height: 90))
+    }
+
+    /// #773-2: image and caching requests are recorded in call order.
+    func test_imageRequests_areRecordedInOrder() async throws {
+        let library = countingLibrary()
+        try await requestImages(library)
+        XCTAssertEqual(library.thumbnailRequests, [
+            .init(id: "a", targetSize: CGSize(width: 10, height: 10)),
+            .init(id: "b", targetSize: CGSize(width: 20, height: 30)),
+        ])
+        XCTAssertEqual(library.displayImageRequests, [
+            .init(id: "c", targetSize: CGSize(width: 40, height: 50)),
+            .init(id: "a", targetSize: CGSize(width: 60, height: 70)),
+        ])
+        XCTAssertEqual(library.fullImageRequests, ["b", "a"])
+        XCTAssertEqual(library.cachingRequests, [
+            .init(ids: ["a", "b"], targetSize: CGSize(width: 80, height: 80)),
+            .init(ids: ["c"], targetSize: CGSize(width: 90, height: 90)),
+        ])
+    }
+
+    /// #773-3: a reset zeroes the reads and requests, not the writes.
+    func test_resetCallCounts_keepsWriteRecords() async throws {
+        let library = countingLibrary()
+        _ = library.photos(albumIdentifier: "alb", fallbackIDs: [])
+        _ = library.userAlbums()
+        _ = library.assetIDs(inAlbum: "alb")
+        _ = library.photoCount(albumIdentifier: "alb", fallbackIDs: [])
+        try await requestImages(library)
+        _ = await library.requestReadWriteAccess()
+        try await library.removeAssets(["a"], fromAlbum: "alb")
+        library.confirmsDeletion = false
+        _ = await library.deleteAssets(["a"])
+
+        library.resetCallCounts()
+
+        XCTAssertEqual(library.photosCalls, 0)
+        XCTAssertEqual(library.userAlbumsCalls, 0)
+        XCTAssertEqual(library.assetIDsCalls, 0)
+        XCTAssertEqual(library.albumReadCount, 0)
+        XCTAssertEqual(library.photoCountCalls, 0)
+        XCTAssertEqual(library.thumbnailRequests, [])
+        XCTAssertEqual(library.displayImageRequests, [])
+        XCTAssertEqual(library.fullImageRequests, [])
+        XCTAssertEqual(library.cachingRequests, [])
+        XCTAssertEqual(library.removeCalls, [["a"]])
+        XCTAssertEqual(library.deleteCalls, [["a"]])
+        XCTAssertEqual(library.accessRequestCount, 1)
+    }
+
+    // MARK: Change stream (#773)
+
+    /// What one `changes()` consumer has seen.
+    private final class ChangeLog {
+        var received = 0
+        var ended = false
+    }
+
+    private func consume(_ changes: AsyncStream<Void>, into log: ChangeLog) -> Task<Void, Never> {
+        Task { @MainActor in
+            for await _ in changes { log.received += 1 }
+            log.ended = true
+        }
+    }
+
+    /// Waits up to two seconds for `condition`.
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<200 where !condition() {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    /// #773-4: every subscriber gets each change until it cancels.
+    func test_fireChange_reachesEachLiveSubscriber() async throws {
+        let library = FakeRecordAlbumLibrary()
+        let first = ChangeLog()
+        let second = ChangeLog()
+        let firstTask = consume(library.changes(), into: first)
+        let secondTask = consume(library.changes(), into: second)
+        defer {
+            firstTask.cancel()
+            secondTask.cancel()
+        }
+
+        library.fireChange()
+        try await waitUntil { first.received == 1 && second.received == 1 }
+        XCTAssertEqual(first.received, 1)
+        XCTAssertEqual(second.received, 1)
+
+        firstTask.cancel()
+        await firstTask.value
+        XCTAssertEqual(library.changeSubscriberCount, 1)
+
+        library.fireChange()
+        try await waitUntil { second.received == 2 }
+        XCTAssertEqual(first.received, 1)
+        XCTAssertEqual(second.received, 2)
+    }
+
+    /// #773: unread changes collapse into one, like the system stream.
+    func test_changes_buffersOnlyTheNewest() async throws {
+        let library = FakeRecordAlbumLibrary()
+        let changes = library.changes()
+        for _ in 0..<3 { library.fireChange() }
+        let log = ChangeLog()
+        let task = consume(changes, into: log)
+        defer { task.cancel() }
+        try await waitUntil { log.received > 0 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(log.received, 1)
+    }
+
+    /// #773-5: without a change the stream neither yields nor ends.
+    func test_changes_withoutFireChange_staysQuiet() async throws {
+        let library = FakeRecordAlbumLibrary()
+        let log = ChangeLog()
+        let task = consume(library.changes(), into: log)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(log.received, 0)
+        XCTAssertFalse(log.ended)
+        task.cancel()
+        await task.value
+        XCTAssertEqual(library.changeSubscriberCount, 0)
+    }
+
     func test_forUITests_generatesOnePhotoPerDayBackFromFakeToday() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Taipei") ?? .current

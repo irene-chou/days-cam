@@ -22,6 +22,18 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
         var assetIDs: [String]
     }
 
+    /// One `thumbnail` or `displayImage` call.
+    struct ImageRequest: Equatable {
+        let id: String
+        let targetSize: CGSize
+    }
+
+    /// One `startCaching` call.
+    struct CachingRequest: Equatable {
+        let ids: [String]
+        let targetSize: CGSize
+    }
+
     var status: PHAuthorizationStatus
     /// What `requestReadWriteAccess` answers when the status is undecided.
     var grants: PHAuthorizationStatus = .authorized
@@ -39,6 +51,25 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     private(set) var deleteCalls: [[String]] = []
     /// How many times an album's contents were read (limited access must not).
     private(set) var albumReadCount = 0
+    /// How many times `photos` was called from outside; the read inside
+    /// `photoCount` is not one.
+    private(set) var photosCalls = 0
+    /// How many times `userAlbums` was called, directly or through
+    /// `loadUserAlbums` and `albumTitle`.
+    private(set) var userAlbumsCalls = 0
+    /// How many times `assetIDs` was called.
+    private(set) var assetIDsCalls = 0
+    /// The `thumbnail` calls, in order.
+    private(set) var thumbnailRequests: [ImageRequest] = []
+    /// The `displayImage` calls, in order.
+    private(set) var displayImageRequests: [ImageRequest] = []
+    /// The ids of the `fullImage` calls, in order, failed calls included.
+    private(set) var fullImageRequests: [String] = []
+    /// The `startCaching` calls, in order.
+    private(set) var cachingRequests: [CachingRequest] = []
+    private let changeSubscribers = ChangeSubscribers()
+    /// How many `changes()` streams are still subscribed.
+    var changeSubscriberCount: Int { changeSubscribers.count }
     /// How many times access was requested (launch and foreground must not).
     private(set) var accessRequestCount = 0
     /// Titles passed to `createAlbum`, in call order, failed calls included.
@@ -70,6 +101,23 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
         for index in albums.indices { albums[index].assetIDs.removeAll { $0 == id } }
     }
 
+    /// Sends one change to every live `changes()` stream.
+    func fireChange() { changeSubscribers.fire() }
+
+    /// Zeroes the read, image and caching records. `removeCalls`,
+    /// `deleteCalls`, `accessRequestCount` and `createdAlbumTitles` stay.
+    func resetCallCounts() {
+        albumReadCount = 0
+        photoCountCalls = 0
+        photosCalls = 0
+        userAlbumsCalls = 0
+        assetIDsCalls = 0
+        thumbnailRequests = []
+        displayImageRequests = []
+        fullImageRequests = []
+        cachingRequests = []
+    }
+
     // MARK: RecordAlbumLibrary
 
     func authorizationStatus() -> PHAuthorizationStatus { status }
@@ -87,6 +135,12 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     }
 
     func photos(albumIdentifier: String?, fallbackIDs: [String]) -> [RecordPhoto] {
+        photosCalls += 1
+        return readPhotos(albumIdentifier: albumIdentifier, fallbackIDs: fallbackIDs)
+    }
+
+    /// `photos` without counting the call, shared with `photoCount`.
+    private func readPhotos(albumIdentifier: String?, fallbackIDs: [String]) -> [RecordPhoto] {
         let primary: [RecordPhoto]
         switch RecordReadMode(status: status) {
         case .none:
@@ -107,10 +161,11 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     func photoCount(albumIdentifier: String?, fallbackIDs: [String]) -> Int? {
         photoCountCalls += 1
         guard RecordReadMode(status: status) != .none else { return nil }
-        return photos(albumIdentifier: albumIdentifier, fallbackIDs: fallbackIDs).count
+        return readPhotos(albumIdentifier: albumIdentifier, fallbackIDs: fallbackIDs).count
     }
 
     func userAlbums() -> [AlbumSummary] {
+        userAlbumsCalls += 1
         guard status == .authorized else { return [] }
         return albums.map { album in
             AlbumSummary(id: album.id, title: album.title,
@@ -126,6 +181,7 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     }
 
     func assetIDs(inAlbum albumIdentifier: String) -> Set<String> {
+        assetIDsCalls += 1
         guard status == .authorized else { return [] }
         albumReadCount += 1
         return Set(albums.first { $0.id == albumIdentifier }?.assetIDs ?? [])
@@ -173,11 +229,27 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
         return true
     }
 
-    func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+    /// A new stream per call that only ends when its consumer cancels; yields
+    /// on `fireChange()`, buffered like the system implementation.
+    func changes() -> AsyncStream<Void> {
+        let subscribers = changeSubscribers
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let key = subscribers.add(continuation)
+            continuation.onTermination = { _ in subscribers.remove(key) }
+        }
+    }
 
-    func thumbnail(id: String, targetSize: CGSize) async -> UIImage? { Self.solidImage(for: id, size: targetSize) }
+    func startCaching(ids: [String], targetSize: CGSize) {
+        cachingRequests.append(CachingRequest(ids: ids, targetSize: targetSize))
+    }
+
+    func thumbnail(id: String, targetSize: CGSize) async -> UIImage? {
+        thumbnailRequests.append(ImageRequest(id: id, targetSize: targetSize))
+        return Self.solidImage(for: id, size: targetSize)
+    }
 
     func displayImage(id: String, targetSize: CGSize) async -> UIImage? {
+        displayImageRequests.append(ImageRequest(id: id, targetSize: targetSize))
         var size = targetSize
         if let ratio = assets.first(where: { $0.id == id })?.aspectRatio, ratio > 0 {
             // Aspect-fit inside the target, like `PHImageManager` does.
@@ -189,6 +261,7 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     }
 
     func fullImage(id: String, progress: @escaping @Sendable (Double) -> Void) async throws -> UIImage {
+        fullImageRequests.append(id)
         if let failure { throw failure }
         progress(1)
         guard let image = Self.solidImage(for: id, size: CGSize(width: 64, height: 64)) else {
@@ -204,6 +277,41 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
             UIColor(hue: hue, saturation: 0.5, brightness: 0.9, alpha: 1).setFill()
             context.fill(CGRect(origin: .zero, size: size))
         }
+    }
+}
+
+/// The live `changes()` streams. Locked because a stream may terminate on any
+/// thread.
+private final class ChangeSubscribers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [UUID: AsyncStream<Void>.Continuation] = [:]
+
+    func add(_ continuation: AsyncStream<Void>.Continuation) -> UUID {
+        let key = UUID()
+        lock.lock()
+        defer { lock.unlock() }
+        continuations[key] = continuation
+        return key
+    }
+
+    func remove(_ key: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        continuations[key] = nil
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return continuations.count
+    }
+
+    /// Yields outside the lock: a yield may terminate a stream.
+    func fire() {
+        lock.lock()
+        let live = Array(continuations.values)
+        lock.unlock()
+        live.forEach { $0.yield() }
     }
 }
 
