@@ -100,7 +100,9 @@ final class PhotoAccessUITests: XCTestCase {
         XCTAssertTrue(element("photoAccessDenied").waitForExistence(timeout: 10), "3")
         XCTAssertTrue(element("photoAccessSettingsButton").exists, "3")
         XCTAssertTrue(app.buttons["前往設定"].exists, "3")
-        XCTAssertGreaterThanOrEqual(app.buttons["photoAccessSettingsButton"].frame.height, 44, "#777-5")
+        // The frame comes back in points converted from pixels (43.99999999999994
+        // on a 3x screen), so allow a hair under 44.
+        XCTAssertGreaterThanOrEqual(app.buttons["photoAccessSettingsButton"].frame.height, 44 - 0.01, "#777-5")
         XCTAssertTrue(app.staticTexts["到「設定」允許 DaysCam 取用照片，才能看到這本相簿的照片和天數。"].exists, "3")
         XCTAssertFalse(element("photoWall").exists, "3 the wall is gone")
         XCTAssertFalse(element("limitedAccessBanner").exists)
