@@ -36,9 +36,6 @@ struct RecordListView: View {
                 }
             }
             .background(CameraTheme.background.ignoresSafeArea())
-            .overlay(alignment: .topTrailing) {
-                if model.rows.isEmpty { firstRecordTip }
-            }
             .navigationTitle("相簿")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -47,13 +44,11 @@ struct RecordListView: View {
                         model.addRecord()
                     } label: {
                         Image(systemName: "plus")
+                            .frame(width: 34, height: 34)
                             .background {
                                 // A soft glow on 「＋」 while there is no record (#763).
                                 if model.rows.isEmpty {
-                                    Circle()
-                                        .fill(CameraTheme.accent.opacity(0.45))
-                                        .frame(width: 40, height: 40)
-                                        .blur(radius: 6)
+                                    Circle().fill(CameraTheme.accent.opacity(0.45))
                                 }
                             }
                     }
@@ -74,6 +69,9 @@ struct RecordListView: View {
                     RecordEditorView(model: model, profileID: id)
                 }
             }
+        }
+        .overlay(alignment: .topTrailing) {
+            if model.rows.isEmpty && model.path.isEmpty { firstRecordTip }
         }
         .tint(CameraTheme.active)
         .preferredColorScheme(.light)
@@ -176,7 +174,7 @@ struct RecordListView: View {
         }
         .buttonStyle(.plain)
         .padding(.trailing, 12)
-        .padding(.top, 4)
+        .padding(.top, 50)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("firstRecordTip")
