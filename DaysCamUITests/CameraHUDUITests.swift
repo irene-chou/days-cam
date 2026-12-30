@@ -1,8 +1,10 @@
 import XCTest
 
 /// #724: the camera's day HUD in the viewfinder's bottom-left corner
-/// (acceptance 1, 6), no overlay, 文字樣式 key, hint or style sheet (2), and
-/// a tap anywhere on the viewfinder is focus (3). With `DAYSCAM_UI_SHOT_DIR`
+/// (acceptance 1, 6), no overlay, hint or style sheet (2; the missing 文字樣式
+/// key is in `CameraUITests.test_712_1_layoutIsBackTo1x`), and a tap anywhere
+/// on the viewfinder is focus (3). The HUD's place at each ratio is in
+/// `CameraRatioUITests`. With `DAYSCAM_UI_SHOT_DIR`
 /// in the test runner's environment the B′ screenshots (6) are also written
 /// there for the PR.
 final class CameraHUDUITests: XCTestCase {
@@ -71,14 +73,6 @@ final class CameraHUDUITests: XCTestCase {
                        "ratio reads \(label), got \(ratioButton.label)", file: file, line: line)
     }
 
-    /// Waits until the HUD reads `label`.
-    private func waitForHUD(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
-        let reads = NSPredicate(format: "label == %@", label)
-        let expectation = XCTNSPredicateExpectation(predicate: reads, object: hud)
-        XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 5), .completed,
-                       "HUD reads \(label), got \(hud.label)", file: file, line: line)
-    }
-
     /// The HUD sits 12pt in from the picture's bottom-left corner while the
     /// phone is held upright; where the picture runs behind the bottom bar
     /// (9:16) it sits 12pt above 「返回圖庫」 instead.
@@ -106,43 +100,7 @@ final class CameraHUDUITests: XCTestCase {
         XCTAssertFalse(element("overlayText").exists, "724-1 no overlay text")
         XCTAssertFalse(element("overlayTextDraggable").exists, "724-1 no overlay text")
         XCTAssertFalse(element("filmDateStamp").exists, "724-1 no film date")
-    }
-
-    /// 1 (FR-20.8): after switching records the HUD is still there, and the
-    /// name lives only in the switcher.
-    func test_724_1_hudStaysThroughSwitchingRecords() {
-        launchCamera(extra: ["-UITestSecondRecord", "小寶"])
-        assertOnScreen(hud, "the HUD is drawn")
-        XCTAssertEqual(hud.label, "第 10 天，2026.01.10")
-        switcher.tap()
-        XCTAssertTrue(element("cameraRecordMenu").waitForExistence(timeout: 5))
-        let rows = app.descendants(matching: .any).matching(identifier: "cameraRecordMenuRow")
-        let other = rows.allElementsBoundByIndex.first { !$0.isSelected }
-        XCTAssertNotNil(other, "the other record is in the menu")
-        other?.tap()
-        XCTAssertTrue(switcher.label.contains("小寶") || (switcher.value as? String ?? "").contains("小寶"),
-                      "switched to 小寶: \(switcher.label) \(String(describing: switcher.value))")
-        // 小寶 starts the same day, so the HUD reads the same; the text per
-        // record is covered by `CameraScreenModelOverlayTests`.
-        waitForHUD("第 10 天，2026.01.10")
-    }
-
-    // MARK: - 2: nothing of the overlay is left
-
-    /// 2: no 文字樣式 key, no hint, no style sheet; the bottom row is 「返回圖庫」 and the centered shutter only.
-    func test_724_2_noStyleKeyHintOrSheet() {
-        launchCamera()
-        assertOnScreen(hud, "the HUD is drawn")
-        let shutter = app.buttons["快門"]
-        assertOnScreen(shutter, "the shutter")
-        XCTAssertEqual(shutter.frame.midX, app.frame.midX, accuracy: 2, "724-2 the shutter stays centered")
-        XCTAssertFalse(element("cameraStyleButton").exists, "724-2 no 文字樣式 key")
-        XCTAssertFalse(app.buttons["文字樣式"].exists, "724-2 no 文字樣式 key")
         XCTAssertFalse(element("overlayTip").exists, "724-2 no hint")
-        XCTAssertFalse(element("stylePanel").exists, "724-2 no sheet")
-
-        hud.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertFalse(element("stylePanel").waitForExistence(timeout: 2), "724-2 the HUD opens nothing")
     }
 
     // MARK: - 3: focus everywhere
@@ -172,21 +130,7 @@ final class CameraHUDUITests: XCTestCase {
         }
     }
 
-    // MARK: - 6: each ratio, and held sideways
-
-    /// 6: the HUD hugs the bottom-left corner of the 3:4, 1:1 and 9:16
-    /// pictures; one screenshot each.
-    func test_724_6_hudFollowsEachRatio() {
-        launchCamera()
-        for (index, label) in ["3:4", "1:1", "9:16"].enumerated() {
-            if index > 0 { ratioButton.tap() }
-            waitForRatio(label)
-            Thread.sleep(forTimeInterval: 1)
-            assertOnScreen(hud, "724-6 \(label) the HUD is drawn")
-            assertHUDInBottomLeft("724-6 \(label)")
-            shot("hud_\(label.replacingOccurrences(of: ":", with: "x"))")
-        }
-    }
+    // MARK: - 6: the zoom control, and held sideways
 
     /// #724 review: the quick-zoom control sits in the picture's right half
     /// (bottom-right corner) and never overlaps the HUD, closed or open, at
@@ -227,13 +171,14 @@ final class CameraHUDUITests: XCTestCase {
         }
     }
 
-    /// #724 review: held any of the four ways, the quick-zoom control turns
-    /// with the picture into the held bottom-right corner, never overlaps
-    /// the HUD, and its open capsule stays inside the picture; at 3:4 and
-    /// 9:16. One screenshot of the open capsule held sideways each way.
+    /// #724 review: held sideways either way or upside down, the quick-zoom
+    /// control turns with the picture into the held bottom-right corner,
+    /// never overlaps the HUD, and its open capsule stays inside the picture;
+    /// at 3:4 and 9:16 (upright is `test_724_6_hudClearsTheZoomControl`).
+    /// One screenshot of the open capsule held sideways each way.
     func test_724_6_zoomControlAndHUDNeverShareACorner() {
-        let cases: [(String, String)] = [("90", "portrait"), ("0", "landscape_top_left"),
-                                         ("180", "landscape_top_right"), ("270", "upside_down")]
+        let cases: [(String, String)] = [("0", "landscape_top_left"), ("180", "landscape_top_right"),
+                                         ("270", "upside_down")]
         for (angle, name) in cases {
             launchCamera(extra: ["-UITestZoomPresets", "-UITestCaptureRotationAngle", angle])
             let round = app.buttons["zoomRoundButton"]

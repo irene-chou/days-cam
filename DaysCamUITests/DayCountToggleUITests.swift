@@ -1,7 +1,7 @@
 import XCTest
 
 /// TASK-107 (#426): the content tab's 天數 switch is back; a date-only
-/// profile prints only the date, both of 天數／日期 may be off (#713), the
+/// profile prints only the date, both of 天數／日期 may be off (#713, in `LastUnitFeedbackUITests`), the
 /// 寫法 row collapses (#721; the units live on the record editor now). The profile list's 只顯示日期 subtitle (107.5)
 /// went with the camera's profile sheet in #621.
 final class DayCountToggleUITests: XCTestCase {
@@ -64,18 +64,5 @@ final class DayCountToggleUITests: XCTestCase {
         toggle("天數").tap()
         XCTAssertTrue(isOn(toggle("天數")), "107.4 back on")
         XCTAssertFalse(formatRow.exists, "#747 still not on the 內容 tab")
-    }
-
-    /// 107.3, replaced by #713: 天數 and 日期 may both be off, nothing springs
-    /// back (the overlay is then empty).
-    func testDayCountAndDateMayBothBeOff() {
-        openContentTab()
-        toggle("天數").tap()
-        XCTAssertFalse(isOn(toggle("天數")), "#713 the day count turns off with the date already off")
-        toggle("日期").tap()
-        XCTAssertTrue(isOn(toggle("日期")))
-        toggle("日期").tap()
-        XCTAssertFalse(isOn(toggle("日期")), "#713 the date turns off too")
-        XCTAssertFalse(isOn(toggle("天數")))
     }
 }

@@ -1,7 +1,7 @@
 import XCTest
 
 /// #678: the style tab's row of ten looks, the box button and the 自訂
-/// capsule (acceptance 1, 2, 6, 7, 10, 11, 12). With `DAYSCAM_UI_SHOT_DIR`
+/// capsule (acceptance 1, 2, 6, 7, 10, 12; 11, the way in from the viewer, is in `ExportUITests`). With `DAYSCAM_UI_SHOT_DIR`
 /// in the test runner's environment the B′ screenshots are also written
 /// there.
 final class StylePresetRowUITests: XCTestCase {
@@ -156,40 +156,5 @@ final class StylePresetRowUITests: XCTestCase {
         XCTAssertGreaterThan(classic.frame.height, 34, "10 grows with the text")
         XCTAssertGreaterThan(classic.frame.width, classic.frame.height, "10 two whole characters wide")
         shot("10_largest_text")
-    }
-
-    /// 11: the viewer's 調整文字樣式 on its export sheet (#679) opens this
-    /// style tab; the camera has no style sheet since #724.
-    func testViewerOpensTheStyleTab() {
-        let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
-        app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
-                                "-UITestRecordPhotos", "5", "-UITestBindAlbum"]
-        app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
-        app.launch()
-        let element: (String) -> XCUIElement = { self.app.descendants(matching: .any).matching(identifier: $0).firstMatch }
-
-        // The viewer's 匯出 → 調整文字樣式 (#679: no 文字樣式 key on the photo page).
-        let cell = element("photoCell")
-        XCTAssertTrue(cell.waitForExistence(timeout: 10))
-        cell.tap()
-        XCTAssertTrue(element("photoDetailExportButton").waitForExistence(timeout: 5))
-        element("photoDetailExportButton").tap()
-        XCTAssertTrue(element("batchExportStyleLink").waitForExistence(timeout: 5))
-        element("batchExportStyleLink").tap()
-        XCTAssertTrue(element("exportView").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.openLayer("layerRowOverlay", expecting: app.buttons["樣式"]), "the layer list opens 疊字")
-        app.buttons["樣式"].tap()
-        XCTAssertTrue(preset("classic").waitForExistence(timeout: 5), "11 viewer: the row of looks")
-        XCTAssertTrue(boxButton.exists, "11 viewer")
-        XCTAssertTrue(app.backToLayerList(), "the back key returns to the layer list")
-        element("exportCancelButton").tap()
-        XCTAssertTrue(element("batchExportSheet").waitForExistence(timeout: 5))
     }
 }

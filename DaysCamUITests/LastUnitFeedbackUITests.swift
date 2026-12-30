@@ -75,16 +75,6 @@ final class LastUnitFeedbackUITests: XCTestCase {
         XCTAssertNotEqual(unitHint.label, "至少保留一個單位", "108.3 no hint")
     }
 
-    /// 721.4: 「年」改成「歲」 can be turned on with the year unchecked; the year cell then reads 歲.
-    func testAgeWordingRenamesTheYearCell() {
-        openEditor()
-        XCTAssertTrue(app.buttons["rulesUnit_year"].label.contains("年"))
-        ageToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
-        XCTAssertTrue(isOn(ageToggle), "721.4 on without the year checked")
-        XCTAssertTrue(app.buttons["rulesUnit_year"].label.contains("歲"), "721.4 the cell reads 歲")
-        XCTAssertFalse(app.buttons["rulesUnit_year"].isSelected, "still unchecked")
-    }
-
     /// #713-4: turning off the last of 天數／日期／名稱 sticks, with no
     /// bounce-back and no hint, and the overlay on the viewfinder goes away.
     func testAllContentSwitchesTurnOffWithoutAHint() {

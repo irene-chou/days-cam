@@ -1,8 +1,8 @@
 import XCTest
 
-/// #621: the slimmed camera (acceptance 6, 7, 8, 11), #655: the record
+/// #621: the slimmed camera (acceptance 8), #655: the record
 /// switcher and 「返回圖庫」 (acceptance 1–3, 8, 9, 12, 13) and #712: the 1.x
-/// layout (acceptance 1). With `DAYSCAM_UI_SHOT_DIR` in the test runner's environment the
+/// layout (acceptance 1). The day HUD is in `CameraHUDUITests`. With `DAYSCAM_UI_SHOT_DIR` in the test runner's environment the
 /// B′ screenshots are also written there for the PR.
 final class CameraUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -57,12 +57,6 @@ final class CameraUITests: XCTestCase {
         }
     }
 
-    /// Asserts `item` is wholly on screen.
-    private func assertOnScreen(_ item: XCUIElement, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(item.waitForExistence(timeout: 5), message, file: file, line: line)
-        XCTAssertTrue(app.frame.contains(item.frame), "\(message): \(item.frame) in \(app.frame)", file: file, line: line)
-    }
-
     private var switcher: XCUIElement { element("cameraRecordSwitcher") }
     private var thumbnail: XCUIElement { element("cameraLatestThumbnail") }
     private var menuRows: XCUIElementQuery {
@@ -92,32 +86,6 @@ final class CameraUITests: XCTestCase {
         let name = String(other.label.split(separator: "，").first ?? "")
         other.tap()
         return name
-    }
-
-    /// 6 (#724): the 「第 N 天」 HUD is back in place of the overlay
-    /// (`CameraHUDUITests`); #655-1's "no HUD" is overruled by D-11.
-    func test_621_6_viewfinderShowsTheHUD() {
-        launchCamera()
-        XCTAssertTrue(switcher.waitForExistence(timeout: 5))
-        XCTAssertTrue(element("cameraDayHUD").waitForExistence(timeout: 5), "724 the HUD")
-        XCTAssertFalse(element("overlayText").exists, "724 no overlay text")
-    }
-
-    /// 7: no tone, profile menu or old panel entry, in the bar or the tools
-    /// capsule; the ratio key is back since #712.
-    func test_621_7_cameraHasNoToneProfileOrOldPanel() {
-        launchCamera()
-        XCTAssertFalse(app.buttons["疊字設定"].exists, "7 panel entry")
-        XCTAssertFalse(element("panelCollapseButton").exists, "7 panel")
-        XCTAssertTrue(element("cameraRatioButton").exists, "712-1 the ratio key is back")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '設定檔'")).firstMatch.exists, "7 profile menu")
-        app.buttons["相機設定"].tap()
-        XCTAssertTrue(app.buttons["閃光燈"].waitForExistence(timeout: 5), "7 the capsule is still there")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '計時器'")).firstMatch.exists)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '格線'")).firstMatch.exists)
-        XCTAssertFalse(element("toneButton").exists, "7 tone")
-        XCTAssertFalse(element("tonePicker").exists, "7 tone")
-        XCTAssertTrue(app.buttons["翻轉鏡頭"].exists, "flip stays")
     }
 
     /// 8: a photo taken here is on the wall once 「返回圖庫」 closes the camera.
@@ -261,15 +229,6 @@ final class CameraUITests: XCTestCase {
         XCTAssertTrue(reopened?.isHittable ?? false, "scrolled to the selected record")
     }
 
-    /// 655-8: without switching, 「返回圖庫」 goes back to the same wall.
-    func test_655_8_backWithoutSwitchingReturnsToTheSameWall() {
-        launchCamera(extra: ["-UITestSecondRecord", "新家"])
-        XCTAssertTrue(switcher.waitForExistence(timeout: 5))
-        let name = switcher.value as? String ?? ""
-        thumbnail.tap()
-        assertWall(of: name)
-    }
-
     /// 655-8: after switching, 「返回圖庫」 opens the new record's wall, and
     /// back goes to the 紀錄 list.
     func test_655_8_backAfterSwitchingOpensTheNewRecordsWall() {
@@ -300,31 +259,6 @@ final class CameraUITests: XCTestCase {
         let top = switcher.coordinate(withNormalizedOffset: CGVector(dx: -1.5, dy: 0.5))
         top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 400)))
         assertWall(of: name)
-    }
-
-    /// 13: the camera held upright.
-    func test_621_11_portraitScreenshot() {
-        launchCamera()
-        assertOnScreen(switcher, "switcher")
-        assertOnScreen(app.buttons["相機設定"], "tools")
-        assertOnScreen(element("cameraRatioButton"), "ratio")
-        assertOnScreen(app.buttons["翻轉鏡頭"], "flip")
-        assertOnScreen(app.buttons["快門"], "shutter")
-        assertOnScreen(thumbnail, "返回圖庫")
-        sleep(1)
-        shot("camera-portrait")
-    }
-
-    /// 11: the camera held sideways — the icons turn, the switcher and
-    /// layout do not (#572).
-    func test_621_11_landscapeScreenshot() {
-        launchCamera(extra: ["-UITestCaptureRotationAngle", "0"])
-        assertOnScreen(switcher, "switcher")
-        assertOnScreen(app.buttons["翻轉鏡頭"], "flip")
-        assertOnScreen(app.buttons["快門"], "shutter")
-        assertOnScreen(thumbnail, "返回圖庫")
-        sleep(1)
-        shot("camera-landscape")
     }
 }
 

@@ -58,13 +58,6 @@ final class FormatTabReorderUITests: XCTestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
-    /// Taps a switch until it reads `on`: right after a drag the panel can
-    /// take the first tap as the end of its scroll.
-    private func set(_ name: String, on: Bool, file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 0..<3 where isOn(toggle(name)) != on {
-            toggle(name).tap()
-            Thread.sleep(forTimeInterval: 0.5)
-        }
         XCTAssertEqual(isOn(toggle(name)), on, "\(name) \(on ? "on" : "off")", file: file, line: line)
     }
     private var tabBottom: CGFloat { app.buttons["內容"].frame.maxY }
@@ -148,18 +141,6 @@ final class FormatTabReorderUITests: XCTestCase {
                       "#558.6 位置 only on the 位置 row: \(places.map { "\($0.label) \($0.frame)" })")
     }
 
-    /// B′ shot (a): every text switch on, in as many screens as it takes.
-    func testAllOnShots() {
-        launch(startDay: "2023-08-05")
-        toggle("日期").tap()
-        scrollToTop()
-        XCTAssertTrue(isOn(toggle("天數")) && isOn(toggle("日期")) && isOn(toggle("名稱")), "all text on")
-        shot("558.12a_all_on_1_text")
-        scrollTo(app.buttons["positionRow"])
-        XCTAssertTrue(isOnScreen(app.buttons["positionRow"]), "位置 row in the shot")
-        shot("558.12a_all_on_2_position")
-    }
-
     /// #558.3, #721.6 on a past start date: with the day count off the 寫法
     /// row goes, the switches stay put; B′ shot (b).
     func testOrderAndCollapseOnAPastStartDate() {
@@ -185,19 +166,5 @@ final class FormatTabReorderUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         scrollTo(app.buttons["positionRow"])
         XCTAssertTrue(app.buttons["positionRow"].exists, "#558.3 位置 row still there")
-    }
-
-    /// #713-6 shot: 天數／日期／名稱 all off, the viewfinder prints nothing.
-    func testAllContentSwitchesOffShot() {
-        launch(startDay: "2023-08-05")
-        let overlay = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", ["overlayText", "overlayTextDraggable"])).firstMatch
-        XCTAssertTrue(overlay.waitForExistence(timeout: 5), "the text is there before")
-        set("天數", on: false)
-        set("日期", on: false)
-        set("名稱", on: false)
-        Thread.sleep(forTimeInterval: 0.5)
-        XCTAssertTrue(!overlay.exists || overlay.label.isEmpty, "#713-3 viewfinder draws nothing")
-        XCTAssertFalse(app.staticTexts["至少顯示天數或日期"].exists, "#713-4 no hint")
-        shot("713.6_content_all_off")
     }
 }

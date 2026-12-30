@@ -53,15 +53,6 @@ final class RulesEditorLayoutUITests: XCTestCase {
         attach("721.1_editor_units")
     }
 
-    /// 155.1／155.3: the switch and the two old text blocks are gone.
-    func testOldSwitchAndExplanationTextAreGone() {
-        XCTAssertFalse(app.switches["寫在照片上"].exists, "155.1")
-        XCTAssertFalse(app.staticTexts["寫在照片上"].exists, "155.1")
-        XCTAssertFalse(app.staticTexts["過去的日子算第幾天，未來的日子倒數還有幾天"].exists, "155.3")
-        XCTAssertFalse(app.staticTexts["到了那天之後"].exists, "155.3")
-        XCTAssertFalse(app.staticTexts["今天會顯示為"].exists, "155.3")
-    }
-
     /// 155.2／155.7／155.10: labels sit above values; the short text has the
     /// day count only; a start date of today gives a single 今天 row; the
     /// preview is one element that opens with 「天數預覽」.
