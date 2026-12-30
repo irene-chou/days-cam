@@ -24,7 +24,7 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 
 - **主目錄 `~/Workspace/Personal/days-cam` 會被其他 session 切分支，不在裡面改碼。** 每張卡開 worktree：`git fetch origin && git worktree add -b feature/task-<N>-<slug> ~/.claude-worktrees/task<N> origin/main`。
 - **模擬器與 xcodebuild 預設在 `ssh $SIM_HOST`**（Intel；Xcode／iOS 版本以主機 `xcodebuild -version` 為準），主機未滿時不在本機跑。
-  - **負載上限**：開跑前在主機查 `ssh $SIM_HOST 'pgrep -fl "xcodebuild test" | grep -o "derivedDataPath \S*"'`。主機最多同時 2 個 `xcodebuild test`：0 或 1 個照常在主機跑；已有 2 個，這一張（第 3 個）改在本機（人類的 Mac）跑。
+  - **負載上限**：開跑前在主機查 `ssh $SIM_HOST 'pgrep -fl "xcodebuild test" | grep -o "derivedDataPath \S*" | sort -u'`，以不重複的 `derivedDataPath` 計數（同一次測試可能列出多行）。主機最多同時 2 個 `xcodebuild test`：0 或 1 個照常在主機跑；已有 2 個，這一張（第 3 個）改在本機（人類的 Mac）跑。
   - 本機一次只跑一個：先查本機 `pgrep -fl "xcodebuild test"`，已有在跑就不啟動，回報排在前面的是哪幾張（看 `derivedDataPath`）。
   - 主機每次：
   ```sh
