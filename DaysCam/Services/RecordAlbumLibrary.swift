@@ -9,7 +9,7 @@ struct RecordPhoto: Equatable, Identifiable {
 }
 
 /// A user album as listed by the album picker.
-struct AlbumSummary: Equatable, Identifiable {
+struct AlbumSummary: Equatable, Identifiable, Sendable {
     /// `PHAssetCollection.localIdentifier`.
     let id: String
     let title: String
@@ -99,6 +99,9 @@ protocol RecordAlbumLibrary {
     /// The user's regular albums in the Photos app's order. Empty unless
     /// access is full.
     func userAlbums() -> [AlbumSummary]
+    /// `userAlbums()` read off the main thread, for callers that show a
+    /// loading state meanwhile (#764).
+    func loadUserAlbums() async -> [AlbumSummary]
     /// The title of the user's regular album `identifier`, or `nil` when it is
     /// unknown or access is not full. Cheaper than searching `userAlbums()`,
     /// which counts every album's photos.
@@ -137,6 +140,8 @@ protocol RecordAlbumLibrary {
 }
 
 extension RecordAlbumLibrary {
+    func loadUserAlbums() async -> [AlbumSummary] { userAlbums() }
+
     func startCaching(ids: [String], targetSize: CGSize) {}
 
     func albumTitle(identifier: String?) -> String? {
@@ -284,12 +289,26 @@ final class SystemRecordAlbumLibrary: RecordAlbumLibrary {
 
     func userAlbums() -> [AlbumSummary] {
         guard authorizationStatus() == .authorized else { return [] }
+        return Self.fetchUserAlbums()
+    }
+
+    func loadUserAlbums() async -> [AlbumSummary] {
+        guard authorizationStatus() == .authorized else { return [] }
+        // The per-album counts are slow with many albums: keep them off the
+        // main thread (#764).
+        return await Task.detached { Self.fetchUserAlbums() }.value
+    }
+
+    /// Safe from any thread; the caller checks the authorization status.
+    private nonisolated static func fetchUserAlbums() -> [AlbumSummary] {
         // `.album` + `.albumRegular` = albums the user made; smart albums and
         // shared albums are other types. Default order is the Photos app's.
         let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "mediaType = %d", PHAssetMediaType.image.rawValue)
         var summaries: [AlbumSummary] = []
         collections.enumerateObjects { collection, _, _ in
-            let count = PHAsset.fetchAssets(in: collection, options: Self.imageOptions).count
+            let count = PHAsset.fetchAssets(in: collection, options: options).count
             summaries.append(AlbumSummary(id: collection.localIdentifier,
                                           title: collection.localizedTitle ?? "",
                                           photoCount: count))

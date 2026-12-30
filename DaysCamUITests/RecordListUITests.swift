@@ -154,4 +154,31 @@ final class RecordListUITests: XCTestCase {
         XCTAssertTrue(options.element(boundBy: 1).isSelected)
         shot("album-picker")
     }
+
+    /// 764-4: the album list reads in the background; the picker opens at
+    /// once with the create row and a spinner, then lists the albums.
+    func testAlbumPickerShowsLoadingThenAlbums() {
+        launch(extra: ["-UITestRecordPhotos", "3", "-UITestAlbumListDelay", "6"])
+        element("recordRow").tap()
+        XCTAssertTrue(element("wallMoreButton").waitForExistence(timeout: 10))
+        backToList()
+        let row = element("recordRow")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeLeft()
+        app.buttons["編輯"].tap()
+        let albumRow = element("albumRow")
+        XCTAssertTrue(albumRow.waitForExistence(timeout: 5))
+        albumRow.tap()
+        XCTAssertTrue(element("albumPicker").waitForExistence(timeout: 5))
+        let loading = element("albumPickerLoading")
+        XCTAssertTrue(loading.waitForExistence(timeout: 3), "764-4 loading shown")
+        let options = app.descendants(matching: .any).matching(identifier: "albumOption")
+        XCTAssertEqual(options.count, 1, "764-4 only the create row while loading")
+        XCTAssertTrue(options.firstMatch.label.contains("建立新相簿"), "764-4 \(options.firstMatch.label)")
+        shot("album-picker-loading")
+
+        XCTAssertTrue(options.element(boundBy: 1).waitForExistence(timeout: 15), "764-4 albums listed")
+        XCTAssertFalse(loading.exists, "764-4 spinner gone")
+        shot("album-picker-loaded")
+    }
 }

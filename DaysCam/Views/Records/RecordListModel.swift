@@ -683,6 +683,8 @@ final class AlbumPickerModel: ObservableObject {
     let profileID: UUID
     @Published private(set) var status: PHAuthorizationStatus
     @Published private(set) var albums: [AlbumSummary] = []
+    /// `true` until the first album list has been read (#764).
+    @Published private(set) var isLoading = true
     @Published var lastError: Error?
 
     private let store: ProfileStore
@@ -712,7 +714,8 @@ final class AlbumPickerModel: ObservableObject {
     /// photo wall's permission intro (§7.1, FR-21.4).
     func load() async {
         status = library.authorizationStatus()
-        albums = library.userAlbums()
+        albums = await library.loadUserAlbums()
+        isLoading = false
     }
 
     var profile: CameraProfile? {
@@ -748,7 +751,7 @@ final class AlbumPickerModel: ObservableObject {
         if albumIdentifier == nil, library.authorizationStatus() == .authorized, !isDraft() {
             do {
                 try await createAlbum()
-                albums = library.userAlbums()
+                albums = await library.loadUserAlbums()
             } catch {
                 lastError = error
             }

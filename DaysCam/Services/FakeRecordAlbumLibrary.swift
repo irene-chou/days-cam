@@ -51,6 +51,9 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     /// Awaited inside `addAssets` before it changes anything: lets a test
     /// hold the write open, or never answer, like a stuck PhotoKit call.
     var onAddAssets: (@MainActor () async -> Void)?
+    /// Seconds `loadUserAlbums` waits before answering, to hold the album
+    /// picker's loading state open (`-UITestAlbumListDelay`, #764).
+    var albumListDelay: TimeInterval = 0
     private var nextID = 1
 
     init(status: PHAuthorizationStatus = .authorized, assets: [Asset] = [], albums: [Album] = []) {
@@ -113,6 +116,13 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
             AlbumSummary(id: album.id, title: album.title,
                          photoCount: album.assetIDs.compactMap(visibleImage).count)
         }
+    }
+
+    func loadUserAlbums() async -> [AlbumSummary] {
+        if albumListDelay > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(albumListDelay * 1_000_000_000))
+        }
+        return userAlbums()
     }
 
     func assetIDs(inAlbum albumIdentifier: String) -> Set<String> {
@@ -223,7 +233,8 @@ extension FakeRecordAlbumLibrary {
     /// the real library. `-UITestPhotoAccess` picks the status (default full;
     /// `notDetermined` is undecided until asked, then grants full access);
     /// `-UITestMixedAspects` alternates portrait and landscape photos;
-    /// `-UITestAspects a,b,…` gives them those ratios in turn.
+    /// `-UITestAspects a,b,…` gives them those ratios in turn;
+    /// `-UITestAlbumListDelay <seconds>` slows the album list (#764).
     static func forUITests(arguments: [String] = ProcessInfo.processInfo.arguments,
                            environment: [String: String] = ProcessInfo.processInfo.environment,
                            calendar: Calendar = .autoupdatingCurrent) -> FakeRecordAlbumLibrary? {
@@ -245,9 +256,14 @@ extension FakeRecordAlbumLibrary {
         if let aspectsIndex = arguments.firstIndex(of: "-UITestAspects"), arguments.indices.contains(aspectsIndex + 1) {
             aspects = arguments[aspectsIndex + 1].split(separator: ",").compactMap { Double($0) }.map { CGFloat($0) }
         }
-        return FakeRecordAlbumLibrary(status: status, assets: generatedPhotos(count: count, today: today, calendar: calendar,
-                                                                        mixedAspects: arguments.contains("-UITestMixedAspects"),
-                                                                        aspects: aspects))
+        let fake = FakeRecordAlbumLibrary(status: status, assets: generatedPhotos(count: count, today: today, calendar: calendar,
+                                                                            mixedAspects: arguments.contains("-UITestMixedAspects"),
+                                                                            aspects: aspects))
+        if let delayIndex = arguments.firstIndex(of: "-UITestAlbumListDelay"), arguments.indices.contains(delayIndex + 1),
+           let delay = Double(arguments[delayIndex + 1]) {
+            fake.albumListDelay = delay
+        }
+        return fake
     }
 }
 #endif
