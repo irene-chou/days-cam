@@ -20,9 +20,11 @@ enum CameraTheme {
     static let background = Color("camBackground")
     /// Primary text/icon color (`#2A2622`).
     static let ink = Color("ink")
-    /// Secondary text/icon color: `ink` at 62% (PRD 0.2 FR-14 table).
-    static let inkSecondary = ink.opacity(0.62)
-    /// Tertiary text/icon color: `ink` at 38%.
+    /// Secondary text/icon color: `ink` at 68% (PRD 0.2 FR-14 table; raised
+    /// from 62% so text reaches 4.5:1 on `background`, #777).
+    static let inkSecondary = ink.opacity(0.68)
+    /// Non-text only: chevrons, outlines and unset or disabled states (`ink`
+    /// at 38%, 2.2:1 on `background`). Text uses `inkSecondary` (#777).
     static let inkTertiary = ink.opacity(0.38)
     /// Necessary底色 for a segmented control track and similar chrome
     /// (`ink` at 7%) — every other button stays without a background
@@ -35,6 +37,9 @@ enum CameraTheme {
     /// Selected/active state — the toolbar icons a tool being on turns this
     /// color (`#C9772A`).
     static let active = Color("active")
+    /// `active` for text (`#A85C18`, 4.5:1 on `background`): text buttons and
+    /// links. Icons, toggles and selection marks keep `active` (#777).
+    static let activeText = Color(red: 0xA8 / 255, green: 0x5C / 255, blue: 0x18 / 255)
     /// Toggles and checkboxes when on (`#F0A64A`, PRD 0.2 FR-14 table) — a
     /// distinct token from `accent`, which is the shutter's own color
     /// (`#FFC27A`) and not what on-state controls elsewhere use (#114).

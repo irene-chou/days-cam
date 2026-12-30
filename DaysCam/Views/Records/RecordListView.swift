@@ -28,7 +28,7 @@ struct RecordListView: View {
                 if !model.rows.isEmpty, let footer = model.footerText {
                     Text(footer)
                         .font(.system(size: 12.5))
-                        .foregroundColor(CameraTheme.inkTertiary)
+                        .foregroundColor(CameraTheme.inkSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 12)

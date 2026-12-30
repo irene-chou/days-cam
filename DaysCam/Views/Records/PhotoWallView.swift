@@ -141,7 +141,7 @@ struct PhotoWallView: View {
                 .lineLimit(1)
             Text(model.subtitle)
                 .font(.system(size: 11.5).monospacedDigit())
-                .foregroundColor(CameraTheme.inkTertiary)
+                .foregroundColor(CameraTheme.inkSecondary)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -178,7 +178,7 @@ struct PhotoWallView: View {
                 .lineLimit(1)
             Text(model.title)
                 .font(.system(size: 11.5))
-                .foregroundColor(CameraTheme.inkTertiary)
+                .foregroundColor(CameraTheme.inkSecondary)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -391,7 +391,7 @@ struct PhotoWallView: View {
                 (Text("目前沒有開放完整權限，照片不會和原生相簿同步。")
                     .foregroundColor(CameraTheme.inkSecondary)
                     + Text(Self.settingsLinkText)
-                    .foregroundColor(CameraTheme.active))
+                    .foregroundColor(CameraTheme.activeText))
                     .font(.system(size: 12.5))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)

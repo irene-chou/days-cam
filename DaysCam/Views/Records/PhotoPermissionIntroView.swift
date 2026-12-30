@@ -59,7 +59,7 @@ struct PhotoPermissionIntroView: View {
                     }
                     Text("選了之後都能到「設定 › DaysCam › 照片」更改。照片本身不會被修改，匯出時另存新照片。")
                         .font(.footnote)
-                        .foregroundColor(CameraTheme.inkTertiary)
+                        .foregroundColor(CameraTheme.inkSecondary)
                         .multilineTextAlignment(.center)
                         .lineSpacing(2)
                         .accessibilityIdentifier("permissionIntroFootnote")
