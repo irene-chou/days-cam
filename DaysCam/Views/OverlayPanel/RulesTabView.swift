@@ -410,7 +410,7 @@ struct RulesTabView: View {
 
     /// The start day's date label takes the theme color so the target day stands out (#544).
     private func dateLabelColor(for row: RulesTabModel.DayPreviewRow) -> Color {
-        if row.isStartDay { return CameraTheme.active }
+        if row.isStartDay { return CameraTheme.activeText }
         return row.isToday ? CameraTheme.ink : CameraTheme.inkSecondary
     }
 }
