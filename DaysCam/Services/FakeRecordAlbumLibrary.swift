@@ -128,8 +128,14 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
         return status
     }
 
-    private func visibleImage(_ id: String) -> RecordPhoto? {
-        guard let asset = assets.first(where: { $0.id == id }), asset.mediaType == .image else { return nil }
+    /// The assets by id, built once per read so a large library is not
+    /// searched once per photo.
+    private func assetsByID() -> [String: Asset] {
+        Dictionary(assets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func visibleImage(_ id: String, in index: [String: Asset]) -> RecordPhoto? {
+        guard let asset = index[id], asset.mediaType == .image else { return nil }
         if status == .limited, let visibleIDs, !visibleIDs.contains(id) { return nil }
         return RecordPhoto(id: id, creationDate: asset.creationDate)
     }
@@ -141,6 +147,7 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
 
     /// `photos` without counting the call, shared with `photoCount`.
     private func readPhotos(albumIdentifier: String?, fallbackIDs: [String]) -> [RecordPhoto] {
+        let index = assetsByID()
         let primary: [RecordPhoto]
         switch RecordReadMode(status: status) {
         case .none:
@@ -148,11 +155,11 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
         case .album:
             albumReadCount += 1
             let ids = albums.first { $0.id == albumIdentifier }?.assetIDs ?? []
-            primary = ids.compactMap(visibleImage)
+            primary = ids.compactMap { visibleImage($0, in: index) }
         case .fallbackOnly:
             primary = []
         }
-        return RecordAlbumLogic.merge(primary, fallbackIDs.compactMap(visibleImage))
+        return RecordAlbumLogic.merge(primary, fallbackIDs.compactMap { visibleImage($0, in: index) })
     }
 
     /// How many times `photoCount` was asked, for tests of caching.
@@ -167,9 +174,10 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     func userAlbums() -> [AlbumSummary] {
         userAlbumsCalls += 1
         guard status == .authorized else { return [] }
+        let index = assetsByID()
         return albums.map { album in
             AlbumSummary(id: album.id, title: album.title,
-                         photoCount: album.assetIDs.compactMap(visibleImage).count)
+                         photoCount: album.assetIDs.compactMap { visibleImage($0, in: index) }.count)
         }
     }
 
