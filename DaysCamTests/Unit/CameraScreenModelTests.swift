@@ -493,7 +493,7 @@ final class CameraScreenModelTests: XCTestCase {
         let a = try addRecord(to: store, name: "A 相簿")
         RecordSortOrder.name.store(in: defaults)
         let (model, _, _, _) = try makeModel(clock: clock, profileStore: store, record: a)
-        XCTAssertEqual(model.recordChoices.map(\.id), [a.id, b.id, seeded.id], "name order")
+        XCTAssertEqual(model.recordChoices.map(\.id).filter { $0 != seeded.id }, [a.id, b.id], "name order")
 
         RecordSortOrder.custom.store(in: defaults)
         XCTAssertEqual(model.recordChoices.map(\.id), [seeded.id, b.id, a.id], "custom = store order")

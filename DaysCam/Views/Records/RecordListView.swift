@@ -15,6 +15,10 @@ struct RecordListView: View {
     var opensFirstRecordAtLaunch = false
 
     @State private var didOpenAtLaunch = false
+    /// 自訂 order: the row being dragged and how far it has moved (#767).
+    @State private var draggingID: UUID?
+    @State private var dragOffset: CGFloat = 0
+    @State private var rowHeight: CGFloat = 70
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -218,6 +222,12 @@ struct RecordListView: View {
                         dragHandle(for: row)
                     }
                 }
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: RowHeightKey.self, value: proxy.size.height)
+                })
+                .offset(y: draggingID == row.id ? dragOffset : 0)
+                .zIndex(draggingID == row.id ? 1 : 0)
+                .opacity(draggingID == row.id ? 0.85 : 1)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -237,15 +247,9 @@ struct RecordListView: View {
                     .tint(CameraTheme.active)
                     .accessibilityIdentifier("recordEditButton")
                 }
-                .dropDestination(for: String.self) { items, _ in
-                    guard model.sortOrder == .custom, let dragged = items.first.flatMap(UUID.init(uuidString:)),
-                          let from = model.rows.firstIndex(where: { $0.id == dragged }),
-                          let to = model.rows.firstIndex(where: { $0.id == row.id }), from != to else { return false }
-                    model.moveRecords(fromOffsets: [from], toOffset: from < to ? to + 1 : to)
-                    return true
-                }
             }
         }
+        .onPreferenceChange(RowHeightKey.self) { rowHeight = $0 }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .accessibilityIdentifier("recordList")
@@ -258,14 +262,16 @@ struct RecordListView: View {
             .foregroundColor(CameraTheme.inkTertiary)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .draggable(row.id.uuidString) {
-                Text(row.name)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(CameraTheme.ink)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(CameraTheme.popoverBackground)
-            }
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    .onChanged { value in
+                        draggingID = row.id
+                        dragOffset = value.translation.height
+                    }
+                    .onEnded { value in
+                        finishDrag(of: row.id, translation: value.translation.height)
+                    }
+            )
             .accessibilityLabel("拖曳調整順序")
             .accessibilityIdentifier("recordSortHandle")
     }
@@ -277,6 +283,21 @@ struct RecordListView: View {
             Text(title)
             if let subtitle { Text(subtitle) }
         }
+    }
+
+    /// Drops the dragged row where it was let go: the nearest row slot.
+    private func finishDrag(of id: UUID, translation: CGFloat) {
+        let rows = model.rows
+        defer {
+            withAnimation(.easeOut(duration: 0.15)) {
+                draggingID = nil
+                dragOffset = 0
+            }
+        }
+        guard let from = rows.firstIndex(where: { $0.id == id }), rowHeight > 0 else { return }
+        let to = min(max(from + Int((translation / rowHeight).rounded()), 0), rows.count - 1)
+        guard to != from else { return }
+        model.moveRecords(fromOffsets: [from], toOffset: to > from ? to + 1 : to)
     }
 
     /// 排序 menu at the top left; off while there is no record.
@@ -326,6 +347,12 @@ struct RecordListView: View {
     }
 }
 
+
+/// A row's height, read so a drag can tell how many rows it crossed.
+private struct RowHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
 
 /// The upward triangle of the first-record bubble.
 private struct BubbleArrow: Shape {

@@ -41,7 +41,8 @@ final class RecordListModelTests: XCTestCase {
     private func makeModel(store: ProfileStore, library: FakeRecordAlbumLibrary) -> RecordListModel {
         let clock = clock
         let calculator = DayCountCalculator(calendar: DateFixture.taipei, now: { clock.now })
-        return RecordListModel(store: store, library: library, calendar: DateFixture.taipei, calculator: calculator)
+        return RecordListModel(store: store, library: library, defaults: defaults, calendar: DateFixture.taipei,
+                               calculator: calculator)
     }
 
     @discardableResult
@@ -193,7 +194,8 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertEqual(Array(startDateOrder.dropFirst().prefix(2)), [a.id, b.id], "same day falls back to name")
 
         model.setSortOrder(.name)
-        XCTAssertEqual(model.sortedProfiles.map(\.name), ["A 相簿", "B 相簿", "C 相簿", "我的相簿"])
+        XCTAssertEqual(model.sortedProfiles.map(\.name).filter { $0 != seeded.name }, ["A 相簿", "B 相簿", "C 相簿"],
+                       "the system locale decides where the seeded name falls, so it is left out")
     }
 
     func test_767_2_unknownStoredValueFallsBackToDefault() {
@@ -208,7 +210,7 @@ final class RecordListModelTests: XCTestCase {
         let (store, _) = try sortFixture()
         let model = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
         model.setSortOrder(.name)
-        XCTAssertEqual(store.profiles.map(\.name), ["我的相簿", "B 相簿", "A 相簿", "C 相簿"], "other modes keep store order (767-4)")
+        XCTAssertEqual(store.profiles.map(\.name), [ProfileStore.defaultProfileName, "B 相簿", "A 相簿", "C 相簿"], "other modes keep store order (767-4)")
         let onScreen = model.sortedProfiles.map(\.id)
         model.setSortOrder(.custom)
         XCTAssertEqual(store.profiles.map(\.id), onScreen, "store order = what was on screen")
