@@ -58,8 +58,6 @@ final class FormatTabReorderUITests: XCTestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
-        XCTAssertEqual(isOn(toggle(name)), on, "\(name) \(on ? "on" : "off")", file: file, line: line)
-    }
     private var tabBottom: CGFloat { app.buttons["內容"].frame.maxY }
 
     /// Whether `element` is in the tree and wholly between the tab bar and

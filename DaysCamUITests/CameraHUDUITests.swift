@@ -234,7 +234,15 @@ final class CameraHUDUITests: XCTestCase {
     /// held bottom-left on the screen's top (top left, upside down) the HUD
     /// moves out from under the header bar and its toolbar buttons. One
     /// screenshot each way (B′).
-    func test_733_1_hudClearsTheHeaderOnSE() {
+    ///
+    /// Skipped on taller phones: only SE's 9:16 picture reaches under the
+    /// header, so elsewhere (CI's iPhone 17 Pro) every assertion holds by
+    /// construction. Run it on an iPhone SE simulator when this layout changes;
+    /// the layout numbers themselves are in `CameraScreenLayoutMetricsTests`.
+    func test_733_1_hudClearsTheHeaderOnSE() throws {
+        // `nativeBounds`, in pixels: the test runner has no launch screen, so
+        // its `bounds` are the letterboxed 320×480 on every phone.
+        try XCTSkipUnless(UIScreen.main.nativeBounds.height <= 1334, "#733 is about iPhone SE's 9:16 picture under the header")
         let cases: [(String, String)] = [("0", "landscape_top_left"), ("270", "upside_down")]
         for (angle, name) in cases {
             launchCamera(extra: ["-UITestCaptureRotationAngle", angle])

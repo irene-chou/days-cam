@@ -310,17 +310,27 @@ final class OverlayRendererTests: XCTestCase {
         XCTAssertGreaterThan(color.red, color.blue, "\(color)")
     }
 
-    func test_589_6_aHundredWarm2BakesStayUnderFiveHundredMegabytes() throws {
+    /// 589-6 asks that a hundred warm-2 bakes stay under 500 MB, i.e. that a
+    /// bake leaves nothing behind. A hundred bakes took ~100 s on CI, so this
+    /// bakes twenty and holds the growth after a five-bake warm-up to the same
+    /// rate: 500 MB over 100 bakes is 5 MB a bake, 75 MB over these fifteen
+    /// (one leaked 1200×1600 output alone is 7.7 MB a bake).
+    func test_589_6_repeatedWarm2BakesDoNotAccumulateMemory() throws {
         let input = try makeImage()
+        let megabyte: UInt64 = 1024 * 1024
+        var warm: UInt64 = 0
         var peak: UInt64 = 0
 
-        for _ in 0..<100 {
+        for index in 0..<20 {
             _ = try bake(input, text: "第 10 天", tone: .warm2)
-            peak = max(peak, try XCTUnwrap(physicalFootprint()))
+            let footprint = try XCTUnwrap(physicalFootprint())
+            if index == 4 { warm = footprint }
+            peak = max(peak, footprint)
         }
 
-        let limit: UInt64 = 500 * 1024 * 1024
-        XCTAssertLessThan(peak, limit, "peak footprint \(peak / 1024 / 1024) MB")
+        XCTAssertLessThan(peak, 500 * megabyte, "peak footprint \(peak / megabyte) MB")
+        XCTAssertLessThan(peak, warm + 75 * megabyte,
+                          "grew from \(warm / megabyte) MB to \(peak / megabyte) MB over fifteen bakes")
     }
 
     // MARK: - Pixel size, not point size
