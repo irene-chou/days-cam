@@ -74,6 +74,7 @@ struct DaysCamApp: App {
             let album = FakeRecordAlbumLibrary.Album(id: "uitest-album", title: "測試相簿",
                                                      assetIDs: assets.map(\.id).filter { !fallbackIDs.contains($0) })
             let library = FakeRecordAlbumLibrary(status: fake.status, assets: assets, albums: [album])
+            library.albumListDelay = fake.albumListDelay
             if arguments.contains("-UITestBindAlbum") || arguments.contains("-UITestOpenExport") {
                 for var profile in profileStore.profiles {
                     profile.albumIdentifier = album.id

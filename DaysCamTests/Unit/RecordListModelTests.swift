@@ -213,6 +213,49 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertEqual(library.accessRequestCount, 0)
     }
 
+    /// #764-1: loading shows only the create row until `load()` finishes.
+    func testPickerIsLoadingUntilTheFirstLoad() async throws {
+        let store = makeStore()
+        let record = try addRecord("小寶", to: store)
+        let library = FakeRecordAlbumLibrary(status: .authorized,
+                                             albums: [.init(id: "album-1", title: "寶寶", assetIDs: [])])
+        let picker = makeModel(store: store, library: library).albumPickerModel(for: record.id)
+        XCTAssertTrue(picker.isLoading, "764-1")
+        XCTAssertEqual(picker.options.count, 1, "764-1 create row only")
+
+        await picker.load()
+        XCTAssertFalse(picker.isLoading, "764-1")
+        XCTAssertEqual(picker.options.map(\.id), [nil, "album-1"], "764-1")
+    }
+
+    /// #764-1: without full access the loading state still ends.
+    func testPickerLoadingEndsWithoutAccess() async throws {
+        let store = makeStore()
+        let record = try addRecord("小寶", to: store)
+        let picker = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
+            .albumPickerModel(for: record.id)
+        await picker.load()
+        XCTAssertFalse(picker.isLoading)
+        XCTAssertEqual(picker.options.count, 1)
+    }
+
+    /// #764-2: creating an album refreshes the list without the spinner.
+    func testCreatingAnAlbumRefreshesWithoutLoadingAgain() async throws {
+        let store = makeStore()
+        let record = try addRecord("小寶", to: store)
+        let library = FakeRecordAlbumLibrary(status: .authorized)
+        let picker = makeModel(store: store, library: library).albumPickerModel(for: record.id)
+        await picker.load()
+
+        var sawLoading = false
+        let watch = picker.objectWillChange.sink { sawLoading = sawLoading || picker.isLoading }
+        await picker.select(albumIdentifier: nil)
+        watch.cancel()
+        XCTAssertFalse(sawLoading, "764-2")
+        XCTAssertFalse(picker.isLoading, "764-2")
+        XCTAssertEqual(picker.options.count, 2, "764-2 the new album is listed")
+    }
+
     /// #651-7: a failed "建立新相簿" keeps the binding and reports it.
     func testPickerCreateFailureKeepsTheBindingAndReports() async throws {
         let store = makeStore()
