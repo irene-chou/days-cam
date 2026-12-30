@@ -50,11 +50,11 @@ struct AlbumPickerView: View {
                     Text("正在讀取「照片」App 的相簿…")
                         .font(.footnote)
                         .foregroundColor(CameraTheme.inkSecondary)
+                        .accessibilityIdentifier("albumPickerLoading")
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("albumPickerLoading")
+                .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             }
         }
