@@ -477,6 +477,18 @@ extension ProfileStore {
         try commit(updated)
     }
 
+    /// Rearranges the profiles into `ids` order and persists at once. `ids`
+    /// must name every profile exactly once; anything else is ignored. Used
+    /// when the list switches to its 自訂 order, so what was on screen is
+    /// what gets saved (#767).
+    func reorder(toIDs ids: [UUID]) throws {
+        guard ids.count == profiles.count, Set(ids) == Set(profiles.map(\.id)) else { return }
+        let byID = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
+        let updated = ids.compactMap { byID[$0] }
+        guard updated.map(\.id) != profiles.map(\.id) else { return }
+        try commit(updated)
+    }
+
     /// Inserts a copy of the profile named `id` directly after it: a new
     /// identity, fresh timestamps, and the name "{原名} 副本" — auto-numbered
     /// through `uniqueName(base:)` if that name is already taken (PRD 0.2

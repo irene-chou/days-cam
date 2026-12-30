@@ -168,6 +168,77 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertEqual(model.rows.first?.name, "甲改")
     }
 
+    // MARK: Sort order (#767)
+
+    private func sortFixture() throws -> (ProfileStore, [CameraProfile]) {
+        let store = makeStore()
+        let seeded = try XCTUnwrap(store.profiles.first)
+        let b = try addRecord("B 相簿", to: store, start: DateFixture.components(2026, 1, 5))
+        let a = try addRecord("A 相簿", to: store, start: DateFixture.components(2026, 1, 5))
+        let c = try addRecord("C 相簿", to: store, start: DateFixture.components(2025, 12, 1))
+        return (store, [seeded, b, a, c])
+    }
+
+    /// 767-1 and 767-2: default is recently updated; each order sorts right.
+    func test_767_1_everyOrderSortsCorrectly() throws {
+        let (store, all) = try sortFixture()
+        let (seeded, b, a, c) = (all[0], all[1], all[2], all[3])
+        let model = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
+        XCTAssertEqual(model.sortOrder, .recentlyUpdated, "767-2 default")
+        XCTAssertEqual(model.sortedProfiles.map(\.id), [c.id, a.id, b.id, seeded.id], "767-2 same as before")
+
+        model.setSortOrder(.startDate)
+        let startDateOrder = model.sortedProfiles.map(\.id)
+        XCTAssertEqual(Array(startDateOrder.prefix(1)), [c.id], "earliest first")
+        XCTAssertEqual(Array(startDateOrder.dropFirst().prefix(2)), [a.id, b.id], "same day falls back to name")
+
+        model.setSortOrder(.name)
+        XCTAssertEqual(model.sortedProfiles.map(\.name), ["A 相簿", "B 相簿", "C 相簿", "我的相簿"])
+    }
+
+    func test_767_2_unknownStoredValueFallsBackToDefault() {
+        defaults.set("bogus", forKey: RecordSortOrder.defaultsKey)
+        XCTAssertEqual(RecordSortOrder.stored(in: defaults), .recentlyUpdated)
+        defaults.removeObject(forKey: RecordSortOrder.defaultsKey)
+        XCTAssertEqual(RecordSortOrder.stored(in: defaults), .recentlyUpdated)
+    }
+
+    /// 767-3: switching to 自訂 saves the screen's order; moves persist.
+    func test_767_3_customSavesTheScreenOrderAndMovesPersist() throws {
+        let (store, _) = try sortFixture()
+        let model = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
+        model.setSortOrder(.name)
+        XCTAssertEqual(store.profiles.map(\.name), ["我的相簿", "B 相簿", "A 相簿", "C 相簿"], "other modes keep store order (767-4)")
+        let onScreen = model.sortedProfiles.map(\.id)
+        model.setSortOrder(.custom)
+        XCTAssertEqual(store.profiles.map(\.id), onScreen, "store order = what was on screen")
+        XCTAssertEqual(model.sortedProfiles.map(\.id), onScreen, "no jump")
+
+        model.moveRecords(fromOffsets: [3], toOffset: 0)
+        let moved = model.sortedProfiles.map(\.id)
+        XCTAssertEqual(moved.first, onScreen.last)
+        let reloaded = makeStore()
+        XCTAssertEqual(reloaded.profiles.map(\.id), moved, "persisted")
+        XCTAssertEqual(makeModel(store: reloaded, library: FakeRecordAlbumLibrary(status: .denied)).sortOrder, .custom)
+    }
+
+    /// 767-4: in 自訂 a new record is first; in other orders the store order is untouched.
+    func test_767_4_newRecordGoesFirstOnlyInCustom() throws {
+        let (store, _) = try sortFixture()
+        let before = store.profiles.map(\.id)
+        let model = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
+        model.setSortOrder(.name)
+        model.addRecord()
+        XCTAssertEqual(Array(store.profiles.map(\.id).prefix(before.count)), before, "appended in other orders")
+        model.path = []
+
+        model.setSortOrder(.custom)
+        model.addRecord()
+        let newID = try XCTUnwrap(model.path.first?.recordID)
+        XCTAssertEqual(store.profiles.first?.id, newID, "first in 自訂")
+        XCTAssertEqual(model.sortedProfiles.first?.id, newID)
+    }
+
     // MARK: Deleting (5)
 
     func testDeletionNeedsConfirmationAndKeepsTheLastRecord() throws {

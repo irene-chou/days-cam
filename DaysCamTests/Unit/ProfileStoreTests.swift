@@ -982,6 +982,22 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.map(\.id), [c.id, a.id, b.id], "20.1 survives a reload")
     }
 
+    /// #767: `reorder(toIDs:)` rearranges, persists, and ignores a list that is not a permutation.
+    func test_reorderToIDsPersistsAndIgnoresMismatches() throws {
+        let instant = try XCTUnwrap(DateFixture.date(2026, 1, 10, hour: 10))
+        let store = makeStore(at: instant)
+        store.load()
+        let a = try store.add(profile(name: "A"))
+        let b = try store.add(profile(name: "B"))
+        let seeded = try XCTUnwrap(store.profiles.first)
+        try store.reorder(toIDs: [b.id, seeded.id, a.id])
+        XCTAssertEqual(store.profiles.map(\.id), [b.id, seeded.id, a.id])
+        XCTAssertEqual(makeStore(at: instant).load().map(\.id), [b.id, seeded.id, a.id])
+
+        try store.reorder(toIDs: [a.id])
+        XCTAssertEqual(store.profiles.map(\.id), [b.id, seeded.id, a.id], "mismatch ignored")
+    }
+
     /// Multi-row moves must match SwiftUI's `.onMove` semantics, since the
     /// store no longer borrows SwiftUI's `Array.move` (PR #45 review).
     func test_move_multipleOffsetsMatchesSwiftUISemantics() throws {

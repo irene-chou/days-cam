@@ -42,6 +42,8 @@ final class CameraScreenModel: ObservableObject {
     /// ratio and tone fields stay in the file unread (PRD 2.0 §4.2).
     let captureSettingsStore: CaptureSettingsStore
     private let profileStore: ProfileStore
+    /// Where the 紀錄 list's sort order is stored (#767).
+    private let recordSortDefaults: UserDefaults
     /// The record whose photo wall opened this camera.
     let openedProfileID: UUID
     /// The record the next photo goes into (FR-20.8): `openedProfileID`
@@ -243,6 +245,7 @@ final class CameraScreenModel: ObservableObject {
          saveTimeout: TimeInterval = CameraScreenModel.defaultSaveTimeout,
          captureRotationAngleOverride: CGFloat? = nil,
          levelDefaults: UserDefaults = .standard,
+         recordSortDefaults: UserDefaults = .standard,
          levelSource: LevelSource? = nil) {
         if levelDefaults === UserDefaults.standard { LevelSetting.applyUITestArguments() }
         let levelSetting = LevelSetting(defaults: levelDefaults)
@@ -294,6 +297,7 @@ final class CameraScreenModel: ObservableObject {
                                                  cameraService.setZoom(displayFactor: $0, animated: true)
                                              })
         self.captureSettingsStore = captureSettingsStore
+        self.recordSortDefaults = recordSortDefaults
         self.profileStore = profileStore
         self.openedProfileID = profileID
         self.selectedProfileID = profileID
@@ -569,11 +573,10 @@ extension CameraScreenModel {
         let isSelected: Bool
     }
 
-    /// Every record, in the 紀錄 list's order (newest-modified first), with
+    /// Every record, in the 紀錄 list's order (`RecordSortOrder`), with
     /// today's count read afresh; `refreshTick` redraws it.
     var recordChoices: [RecordChoice] {
-        profileStore.profiles
-            .sorted { $0.updatedAt > $1.updatedAt }
+        RecordSortOrder.stored(in: recordSortDefaults).sorted(profileStore.profiles)
             .map { record in
                 RecordChoice(id: record.id, name: record.name,
                              dayText: RecordListModel.dayCountText(for: record, renderer: renderer,
