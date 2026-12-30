@@ -23,7 +23,10 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 ## 1. 環境硬規則
 
 - **主目錄 `~/Workspace/Personal/days-cam` 會被其他 session 切分支，不在裡面改碼。** 每張卡開 worktree：`git fetch origin && git worktree add -b feature/task-<N>-<slug> ~/.claude-worktrees/task<N> origin/main`。
-- **模擬器與 xcodebuild 只在 `ssh $SIM_HOST`**（Intel、Xcode 26.3、iOS 26.3），本機絕不跑。每次：
+- **模擬器與 xcodebuild 預設在 `ssh $SIM_HOST`**（Intel；Xcode／iOS 版本以主機 `xcodebuild -version` 為準），主機未滿時不在本機跑。
+  - **負載上限**：開跑前在主機查 `ssh $SIM_HOST 'pgrep -fl "xcodebuild test" | grep -o "derivedDataPath \S*" | sort -u'`，以不重複的 `derivedDataPath` 計數（同一次測試可能列出多行）。主機最多同時 2 個 `xcodebuild test`：0 或 1 個照常在主機跑；已有 2 個，這一張（第 3 個）改在本機（人類的 Mac）跑。
+  - 本機一次只跑一個：先查本機 `pgrep -fl "xcodebuild test"`，已有在跑就不啟動，回報排在前面的是哪幾張（看 `derivedDataPath`）。
+  - 主機每次：
   ```sh
   rsync -a --delete --exclude .git ~/.claude-worktrees/task<N>/ $SIM_HOST:~/dayscam-work/task<N>-<角色>/
   ssh $SIM_HOST 'export PATH=$HOME/.local/bin:$PATH; cd ~/dayscam-work/task<N>-<角色> && xcodegen generate -q;
@@ -33,16 +36,20 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
       TEST_RUNNER_DAYSCAM_UI_SHOT_DIR=/tmp/shots<N> > /tmp/task<N>.log 2>&1 &'
   ```
   - `Info.plist`／xcodeproj 是產生的：每次 rsync 後都要 `xcodegen generate`。**xcodebuild 跑中的目錄不可 `rsync --delete`**（會刪掉 xcodeproj）。
-  - 用 `until grep -qE "\*\* TEST (SUCCEEDED|FAILED) \*\*" log; do sleep 15; done` 輪詢，放 `run_in_background`；UI 測試的 `print` 不會出現在 log，要寫檔或放進 assertion message。
-  - 模擬器（各自 DerivedData，跑完 `simctl shutdown`，兩台同時冷啟會逾時「test runner failed to initialize」→ 錯開）：
-    | 名稱 | UUID |
-    |---|---|
-    | iPhone 16 ui-shell | B3759914-B034-4F17-B313-BE28CB44F3F5 |
-    | iPhone SE ui-shell | E17788AB-92A0-45D0-9DA5-10613CD40363 |
-    | iPhone 16 Plus ui-shell | 66EFAA95-E524-4FED-96AF-BC2F092FE98C |
-    | iPhone 16 Pro Max ui-shell | 09822929-2CD2-45EF-AC0F-A519A4B18975 |
-    | iPhone 16 qa（留給 qa agent） | 602D06EB-4D2D-4CB1-9B1B-126C0DD224EE |
+  - 用 `until grep -qE "\*\* TEST (SUCCEEDED|FAILED) \*\*" log; do sleep 15; done` 輪詢，互動模式放 `run_in_background`（無人值守見下段）；UI 測試的 `print` 不會出現在 log，要寫檔或放進 assertion message。
+  - 模擬器不寫死 UUID，以 `ssh $SIM_HOST 'xcrun simctl list devices available'` 的實際結果為準。命名規則「機型＋角色」：`<機型> ui-shell`、`<機型> ui-shell2`（開發用，兩組可並行）、`<機型> qa`／`qa2`（留給 qa agent）；沒有對應的就 `xcrun simctl create "<機型> <角色>" "<機型>"` 自建。各自 DerivedData，跑完 `simctl shutdown`（`Booted` 可能是別的 session 在用，先對照 `pgrep` 與 ListAgents）；兩台同時冷啟會逾時「test runner failed to initialize」→ 錯開。
   - 派 subagent 時**寫明**執行機器、目錄、模擬器；subagent 說「在等 monitor」要去模擬器主機查 `pgrep xcodebuild` 與 log 時間，常是停住。
+- **在本機跑時**（只在主機已滿 2 個時）：
+  - 用自己建的模擬器（名稱帶角色，例如 `iPhone 17 ui-shell`）與獨立的 DerivedData（`/tmp/dd-task<N>`），不動人類正在用的模擬器；跑完 `simctl shutdown`。
+  - 本機與主機的 Xcode／iOS 版本不同。回報與 PR 要寫明在哪台、哪個 Xcode／iOS 版本跑的；本機截圖的外觀可能和主機不同，不當成回歸。
+  - iPhone SE 截圖、要和既有結果比對的測試（B′ 對照、同機前後量測）只在主機跑；主機滿了就等，不改本機。
+- **無人值守模式**（以 `claude -p` 啟動：一輪回覆結束 session 就結束，背景工作的完成通知不會再叫醒它）：
+  - 不把等待放到背景。用前景指令輪詢主機 log，每次 `ssh` 等待不超過 8 分鐘，逾時再下一次，全部做完才結束這一輪：
+    ```sh
+    ssh $SIM_HOST 'for i in $(seq 1 30); do grep -qE "\*\* TEST (SUCCEEDED|FAILED) \*\*|BUILD FAILED" /tmp/task<N>.log && break; sleep 15; done; tail -5 /tmp/task<N>.log'
+    ```
+  - 結果寫在 PR：更新 PR 內文的「怎麼驗證」（SHA、驗收對照、實際指令、在哪台跑），截圖照 §2-6 推 `qa-screenshots`。PR 是和人類、其他 session 交接的唯一介面，不依賴 session 的輸出。
+  - 被權限擋住的指令不繞過，寫進 PR 留言與最後回報。
 - 既有失敗（不算本 PR）：看 open issue 標 `bug` 的「main 既有失敗」（目前 #417、#418、#427）；新發現先在 main 重跑同一組確認，再另開 issue。
 - commit 結尾 `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`；PR 內文結尾 `🤖 Generated with [Claude Code](https://claude.com/claude-code)`。
 - rebase 後 `git push --force-with-lease`；`qa-screenshots` 孤兒分支永不 force push、永不合併。
@@ -50,10 +57,11 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 ## 2. 撿卡
 
 1. 讀 issue 全文；**驗收表優先於散文**；卡片被人類改過要重讀（`updatedAt`）。相關設計稿（claude.ai artifact）用 Artifact read。
+   - 任務卡可能是另一個 session 開的，分支與 draft PR 可能已經存在：先查 `gh pr list --state open --search "<N> in:title,body"` 與 `git branch -r | grep "task-<N>"`。已存在就用既有分支開 worktree（`git worktree add ~/.claude-worktrees/task<N> <既有分支>`，upstream 明寫分支名），接著做、更新同一個 PR，不另開新分支。
 2. 依所有權實作（Lead 可直接做所有角色；跨檔由 Lead 協調）。文件（PRD／CONVENTIONS）變更放同一 PR。
 3. 測試：主要邏輯 XCTest；UI 改動加 XCUITest（既有 UI 測試一律帶 `-UITestSkipOnboarding`、`-UITestFreshProfiles`；對焦要 `-UITestFocus`）。XCUITest 已知坑：`accessibilityHidden` 元素仍看得到、`isHittable`／`isEnabled` 不可靠改驗行為、大螢幕 `swipeUp` 不捲動改座標拖曳、List 列查 identifier `profileRow`、鍵盤在時點 sheet 外第一下只收鍵盤、被面板底緣裁掉的元素不在 accessibility tree。
 4. 跑相關 class 全過（既有失敗排除）後：`git push -u origin <branch>`，`gh pr create --draft`，內文：改了什麼／為什麼／**驗收對照表（編號→測試名或證據）**／這裡是我的假設／預告／`Closes #N`。
-5. `gh pr ready`。`risk:high` 卡：`--label risk:high`，留言 `@codex review`，用 Agent 工具派 `qa` subagent（指定模擬器主機目錄 `qa<PR>`、模擬器「iPhone 16 qa」、SHA、不改產品碼、報告貼 PR、依 WORKFLOW「qa status」對實際驗證的 SHA 設 success／failure；若它的 session 被權限擋住寫不了 status，就在報告附上它判定好的 `gh api -X POST repos/irene-chou/days-cam/statuses/<SHA> -f state=<success|failure> -f context=qa -f description=...` 讓人類代貼）。Lead 與開發者都不設 qa。
+5. `gh pr ready`。`risk:high` 卡：`--label risk:high`，留言 `@codex review`，用 Agent 工具派 `qa` subagent（指定模擬器主機目錄 `qa<PR>`、模擬器「<機型> qa」（§1 命名規則）、SHA、不改產品碼、報告貼 PR、依 WORKFLOW「qa status」對實際驗證的 SHA 設 success／failure；若它的 session 被權限擋住寫不了 status，就在報告附上它判定好的 `gh api -X POST repos/irene-chou/days-cam/statuses/<SHA> -f state=<success|failure> -f context=qa -f description=...` 讓人類代貼）。Lead 與開發者都不設 qa。
 6. 需要人類的（B 實機、B′ 截圖、文案裁決、規格矛盾）：`--label needs-human` 並在 PR 列出要看什麼；截圖推 `qa-screenshots`（worktree `~/.claude-worktrees/qa-shots-<N>` 從 `origin/qa-screenshots`，放 `pr-<N>/`，`git push origin <branch>:qa-screenshots`，用 raw URL 貼 PR）。能用 XCUITest／截圖自驗的就不丟人類。
 
 ## 3. Review 迴圈
@@ -73,7 +81,7 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 | Claude bot | APPROVED @xxxxxxx |
 | Codex | （risk:high 才需要）無 P0／P1 @xxxxxxx |
 | qa | 免 qa／qa agent success @xxxxxxx |
-| needs-human | 無 ／ 列出待確認編號 |
+| needs-human | 無 ／ 列出待確認編號與截圖連結（人類合併即視為確認，不必先移除 label） |
 可合併：`gh pr merge N --squash --delete-branch`
 ```
 
@@ -85,7 +93,7 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 
 ## 6. 合併後收尾
 
-1. `gh issue close <N>`（若 Closes 沒自動關）。
+1. `gh issue close <N>`（若 Closes 沒自動關）。PR 合併時還帶著 `needs-human`：在 PR 留言「人類於合併時確認：<待確認項目>」，再移除 label（AGENTS，#790）。
 2. `git worktree remove --force ~/.claude-worktrees/task<N>`；`ssh $SIM_HOST 'rm -rf ~/dayscam-work/task<N>-* /tmp/dd-task<N>*'`（確認沒有 xcodebuild 在用）。
 3. 其他開著的分支：`git merge-tree` 查衝突，有衝突就 rebase＋`--force-with-lease`＋重跑相關測試＋等 bot 重審，再補 gate 留言。
 4. 階段任務全合併後，由 Lead 開 `release/<版本>-1` 升版 PR（重傳同版只升 build 號用 `release/<版本>-<號>`）（改 `project.yml` 的 `MARKETING_VERSION`，`CURRENT_PROJECT_VERSION` 歸 1，這支跑完整 CI）；內文附「此版本的新增功能」（App Store 文案，見 docs/RELEASE.md）。
