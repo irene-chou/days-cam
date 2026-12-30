@@ -133,14 +133,25 @@ struct DaysCamApp: App {
         return { image, completion in PhotoSaver().saveToRecentsOnly(image, completion: completion) }
     }
 
+    /// Whether a fresh install starts with 我的相簿. Release starts with an empty
+    /// list that guides the user to 「＋」 (#763); the existing UI tests keep the
+    /// old seed with `-UITestSkipOnboarding`, Debug only.
+    private static var seedsFreshInstall: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-UITestSkipOnboarding")
+        #else
+        return false
+        #endif
+    }
+
     /// Builds the one `ProfileStore` shared by the list and the camera.
     ///
     /// `ProfileStore.load()` runs here, before the first frame: a fresh
-    /// install seeds one default profile, an existing install applies
+    /// install seeds one default profile only when `seedsFreshInstall`, an existing install applies
     /// `lastUsedProfileID` (falling back to the first profile when it no
     /// longer exists). The app lands on the 紀錄 list (PRD 2.0 FR-16).
     private static func makeProfileStore() -> ProfileStore {
-        let profileStore = ProfileStore(directory: uiTestProfileDirectory)
+        let profileStore = ProfileStore(directory: uiTestProfileDirectory, seedsFreshInstall: seedsFreshInstall)
         profileStore.load()
         applyUITestSecondRecord(to: profileStore)
         applyUITestOverlay(to: profileStore)

@@ -105,6 +105,7 @@ final class RecordListUITests: XCTestCase {
         app.buttons["新增相簿"].tap()
         let nameField = app.textFields.firstMatch
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.tap()
         nameField.typeText("小寶")
         app.buttons["createRecordButton"].tap()
         XCTAssertTrue(element("wallEmptyState").waitForExistence(timeout: 10), "6 the new record opened")

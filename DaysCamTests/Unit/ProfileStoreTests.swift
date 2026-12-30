@@ -355,19 +355,19 @@ final class ProfileStoreTests: XCTestCase {
     func testFreshInstallIsDetectedOnlyWhenTheFileIsMissing() throws {
         let instant = try XCTUnwrap(DateFixture.date(2026, 3, 5, hour: 10))
         let first = makeStore(at: instant)
-        XCTAssertFalse(first.didSeedFreshInstall, "nothing before load()")
+        XCTAssertFalse(first.isFreshInstall, "nothing before load()")
         first.load()
-        XCTAssertTrue(first.didSeedFreshInstall, "96.18 no file → fresh install")
+        XCTAssertTrue(first.isFreshInstall, "96.18 no file → fresh install")
         XCTAssertFalse(first.didRecoverFromCorruption)
 
         let second = makeStore(at: instant)
         second.load()
-        XCTAssertFalse(second.didSeedFreshInstall, "96.18 the file exists now")
+        XCTAssertFalse(second.isFreshInstall, "96.18 the file exists now")
 
         try XCTUnwrap("這不是 JSON".data(using: .utf8)).write(to: fileURL, options: [.atomic])
         let corrupt = makeStore(at: instant)
         corrupt.load()
-        XCTAssertFalse(corrupt.didSeedFreshInstall, "96.18 a corrupt file is an existing install")
+        XCTAssertFalse(corrupt.isFreshInstall, "96.18 a corrupt file is an existing install")
         XCTAssertTrue(corrupt.didRecoverFromCorruption)
     }
 
@@ -378,10 +378,74 @@ final class ProfileStoreTests: XCTestCase {
         try writeRawProfiles([CameraProfile(name: "", startDate: DateFixture.components(2025, 1, 15))])
         let store = makeStore(at: instant)
         store.load()
-        XCTAssertFalse(store.didSeedFreshInstall, "96.18 invalid records → corruption path")
+        XCTAssertFalse(store.isFreshInstall, "96.18 invalid records → corruption path")
         XCTAssertTrue(store.didRecoverFromCorruption)
         store.load()
-        XCTAssertFalse(store.didSeedFreshInstall, "a reload with the re-seeded file present is not fresh")
+        XCTAssertFalse(store.isFreshInstall, "a reload with the re-seeded file present is not fresh")
+    }
+
+    // MARK: - #763 empty fresh install
+
+    private func makeUnseededStore(at instant: Date) -> ProfileStore {
+        ProfileStore(directory: directory, calendar: DateFixture.taipei, now: { instant }, defaults: defaults,
+                     scheduler: Self.immediate, seedsFreshInstall: false)
+    }
+
+    /// #763-1: with seeding off a fresh install has no record and no file.
+    func testFreshInstallWithoutSeedingStartsEmpty() throws {
+        let instant = try XCTUnwrap(DateFixture.date(2026, 3, 5, hour: 10))
+        let store = makeUnseededStore(at: instant)
+        store.load()
+        XCTAssertTrue(store.profiles.isEmpty)
+        XCTAssertTrue(store.isFreshInstall)
+        XCTAssertNil(store.selectedProfileID)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertFalse(store.didRecoverFromCorruption)
+    }
+
+    /// #763-2: corruption, no usable record and 1.x data still seed one.
+    func testSeedingOffStillSeedsOnCorruptionInvalidRecordsAndLegacyData() throws {
+        let instant = try XCTUnwrap(DateFixture.date(2026, 3, 5, hour: 10))
+
+        try XCTUnwrap("這不是 JSON".data(using: .utf8)).write(to: fileURL, options: [.atomic])
+        let corrupt = makeUnseededStore(at: instant)
+        corrupt.load()
+        XCTAssertEqual(corrupt.profiles.map(\.name), [ProfileStore.defaultProfileName])
+        XCTAssertTrue(corrupt.didRecoverFromCorruption)
+        XCTAssertFalse(corrupt.isFreshInstall)
+
+        try writeRawProfiles([CameraProfile(name: "", startDate: DateFixture.components(2025, 1, 15))])
+        let invalid = makeUnseededStore(at: instant)
+        invalid.load()
+        XCTAssertEqual(invalid.profiles.map(\.name), [ProfileStore.defaultProfileName])
+        XCTAssertTrue(invalid.didRecoverFromCorruption)
+
+        try? FileManager.default.removeItem(at: fileURL)
+        defaults.set("X", forKey: "daysCamAlbumIdentifier")
+        let legacy = makeUnseededStore(at: instant)
+        legacy.load()
+        XCTAssertEqual(legacy.profiles.map(\.name), [ProfileStore.defaultProfileName])
+        XCTAssertFalse(legacy.isFreshInstall)
+    }
+
+    /// #763-5: backing out of the first record leaves no file, so the next
+    /// launch is a fresh install again and not a "lost file" recovery.
+    func testDiscardingTheOnlyRecordLeavesAFreshInstall() throws {
+        let instant = try XCTUnwrap(DateFixture.date(2026, 3, 5, hour: 10))
+        let store = makeUnseededStore(at: instant)
+        store.load()
+        let added = try store.add(CameraProfile(name: "我的相簿", startDate: DateFixture.components(2026, 3, 5)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        try store.discardUnconfirmed(id: added.id)
+        XCTAssertTrue(store.profiles.isEmpty)
+        XCTAssertNil(store.selectedProfileID)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+
+        let relaunch = makeUnseededStore(at: instant)
+        relaunch.load()
+        XCTAssertTrue(relaunch.profiles.isEmpty)
+        XCTAssertTrue(relaunch.isFreshInstall)
+        XCTAssertFalse(relaunch.didRecoverFromCorruption)
     }
 
     func testUnreadableFileIsSetAsideAndReseeded() throws {

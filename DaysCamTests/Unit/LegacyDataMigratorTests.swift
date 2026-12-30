@@ -183,7 +183,7 @@ final class LegacyDataMigratorTests: XCTestCase {
         XCTAssertEqual(loaded.count, 1)
         XCTAssertEqual(loaded[0].fallbackAssetIDs, photoIDs)
         XCTAssertEqual(loaded[0].albumIdentifier, "X")
-        XCTAssertFalse(store.didSeedFreshInstall)
+        XCTAssertFalse(store.isFreshInstall)
         XCTAssertEqual(defaults.integer(forKey: LegacyDataMigrator.dataVersionKey), 2)
     }
 

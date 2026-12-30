@@ -357,6 +357,47 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertFalse(added.showFilmDate)
     }
 
+    // MARK: First record (#763)
+
+    private func makeEmptyStore() -> ProfileStore {
+        let clock = clock
+        let store = ProfileStore(directory: directory, calendar: DateFixture.taipei, now: { clock.now },
+                                 defaults: defaults, scheduler: ProfileStore.immediateScheduler,
+                                 seedsFreshInstall: false)
+        store.load()
+        return store
+    }
+
+    /// #763-3: the first record's placeholder is 我的相簿, later ones 新相簿.
+    func testFirstRecordPlaceholderIsTheDefaultName() throws {
+        let store = makeEmptyStore()
+        let model = makeModel(store: store, library: FakeRecordAlbumLibrary())
+        XCTAssertTrue(model.rows.isEmpty)
+
+        model.addRecord()
+        let first = try XCTUnwrap(store.profiles.first)
+        let rules = model.rulesModel(for: first)
+        XCTAssertEqual(rules.namePlaceholder, ProfileStore.defaultProfileName)
+        XCTAssertEqual(first.name, ProfileStore.defaultProfileName)
+        XCTAssertEqual(model.confirmNewRecord(), first.id)
+
+        model.path = []
+        model.addRecord()
+        let second = try XCTUnwrap(store.profiles.first { $0.id != first.id })
+        XCTAssertEqual(model.rulesModel(for: second).namePlaceholder, RecordListModel.newRecordPlaceholder)
+    }
+
+    /// #763-5: back out of the first record's editor and the list is empty again.
+    func testBackingOutOfTheFirstRecordReturnsToAnEmptyList() throws {
+        let store = makeEmptyStore()
+        let model = makeModel(store: store, library: FakeRecordAlbumLibrary())
+        model.addRecord()
+        XCTAssertEqual(store.profiles.count, 1)
+        model.path = []
+        XCTAssertTrue(store.profiles.isEmpty)
+        XCTAssertTrue(model.rows.isEmpty)
+    }
+
     // MARK: Album on create and backfill (#651)
 
     /// Adds a draft, names it and confirms it, waiting for its album.

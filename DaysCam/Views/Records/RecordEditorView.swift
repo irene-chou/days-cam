@@ -33,8 +33,7 @@ private struct RecordEditorContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 RulesTabView(model: rulesModel,
-                             appliesOuterPadding: false,
-                             focusesNameOnAppear: model.isDraft(profile.id))
+                             appliesOuterPadding: false)
                 albumRow
             }
             .padding(.vertical, 12)

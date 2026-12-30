@@ -48,12 +48,14 @@ final class ProfileStore: ObservableObject {
     /// The camera screen shows a one-off alert for this (PRD §7.3).
     @Published private(set) var didRecoverFromCorruption = false
     /// True only when this launch's `load()` found no profile file at all and
-    /// seeded the default profile — a fresh install (TASK-96, #400). An
+    /// no 1.x trace — a fresh install (TASK-96, #400). It seeds the default
+    /// profile unless `seedsFreshInstall` is off, in which case the list stays
+    /// empty until the user adds a record (#763). An
     /// unreadable file, or one holding no usable record, is re-seeded too,
     /// but that is an existing install (`didRecoverFromCorruption`), so this
     /// stays `false` there. Read-only; it changes nothing about how profiles
     /// are read or written.
-    private(set) var didSeedFreshInstall = false
+    private(set) var isFreshInstall = false
     /// How many records the last `load()` could not decode and dropped while
     /// keeping the rest (TASK-134, #474) — typically a file written by a newer
     /// build. Zero when nothing was dropped, and when the whole file was
@@ -105,6 +107,9 @@ final class ProfileStore: ObservableObject {
     private let notificationCenter: NotificationCenter
 
     private let directory: URL
+    /// Whether a fresh install starts with the default record. Off: it starts
+    /// with no record at all (#763). Corruption and 1.x paths always seed.
+    private let seedsFreshInstall: Bool
     private let calendar: Calendar
     private let now: () -> Date
     private let defaults: UserDefaults
@@ -129,7 +134,9 @@ final class ProfileStore: ObservableObject {
                                                    qos: .utility),
          scheduler: Scheduler? = nil,
          dataWriter: @escaping DataWriter = { data, url in try data.write(to: url, options: [.atomic]) },
-         notificationCenter: NotificationCenter = .default) {
+         notificationCenter: NotificationCenter = .default,
+         seedsFreshInstall: Bool = true) {
+        self.seedsFreshInstall = seedsFreshInstall
         self.directory = directory ?? Self.defaultDirectory(fileManager: fileManager)
         self.calendar = calendar
         self.now = now
@@ -185,7 +192,7 @@ extension ProfileStore {
                                                      profilesFileName: Self.fileName,
                                                      fileManager: fileManager)
         loadAndRepair()
-        if canMigrate && !didSeedFreshInstall {
+        if canMigrate && !isFreshInstall {
             migrateLegacyData()
         }
         return profiles
@@ -194,7 +201,7 @@ extension ProfileStore {
     @discardableResult
     private func loadAndRepair() -> [CameraProfile] {
         didRecoverFromCorruption = false
-        didSeedFreshInstall = false
+        isFreshInstall = false
         droppedUndecodableRecordCount = 0
         isPartialBackupPending = false
 
@@ -207,8 +214,13 @@ extension ProfileStore {
                 in: directory, profilesFileName: Self.fileName,
                 photosFileName: CapturedPhotoStore.fileName,
                 defaults: defaults, fileManager: fileManager)
-            didSeedFreshInstall = !hasLegacyData
-            seedDefaultProfile()
+            isFreshInstall = !hasLegacyData
+            if isFreshInstall && !seedsFreshInstall {
+                profiles = []
+                selectedProfileID = nil
+            } else {
+                seedDefaultProfile()
+            }
             if !hasLegacyData {
                 LegacyDataMigrator.markMigrated(defaults: defaults)
             }
@@ -414,6 +426,20 @@ extension ProfileStore {
             throw ProfileStoreError.lastProfile
         }
 
+        var updated = profiles
+        updated.removeAll { $0.id == id }
+        try commit(updated)
+        resolveSelection()
+    }
+
+    /// Removes a record that was added a moment ago and never confirmed, even
+    /// when it is the only one (#763: the first record's editor was backed
+    /// out). Leaves no record at all; `persist` then removes the file so the
+    /// next launch is a fresh install, not a "no usable record" recovery.
+    func discardUnconfirmed(id: UUID) throws {
+        guard profiles.contains(where: { $0.id == id }) else {
+            throw ProfileStoreError.profileNotFound(id: id)
+        }
         var updated = profiles
         updated.removeAll { $0.id == id }
         try commit(updated)
@@ -696,6 +722,14 @@ extension ProfileStore {
                     throw ProfileStoreError.writeFailed("could not back up the original profiles file")
                 }
                 isPartialBackupPending = false
+            }
+            if profiles.isEmpty {
+                // No record: an absent file is how a fresh install looks, and
+                // an empty array would read back as a lost file.
+                if fileManager.fileExists(atPath: fileURL.path) {
+                    try fileManager.removeItem(at: fileURL)
+                }
+                return
             }
             let encoder = JSONEncoder()
             #if DEBUG
