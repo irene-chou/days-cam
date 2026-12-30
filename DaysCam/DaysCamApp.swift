@@ -14,7 +14,6 @@ struct DaysCamApp: App {
 
     init() {
         Self.applyUITestCaptureRatio()
-        Self.resetUITestSortOrder()
         let profileStore = Self.makeProfileStore()
         let library = Self.makeRecordAlbumLibrary(for: profileStore)
         styleCenter = StyleEditingCenter(profileStore: profileStore,
@@ -268,18 +267,6 @@ struct DaysCamApp: App {
                                                             startDate: first.startDate))
             if added == nil { break }
         }
-        #endif
-    }
-
-    /// The list's sort order lives in UserDefaults, which UI tests share; each
-    /// launch with `-UITestFreshProfiles` starts from the default order unless
-    /// the test passes `-UITestKeepSortOrder` to see what it chose before
-    /// (#767). Debug builds only.
-    private static func resetUITestSortOrder() {
-        #if DEBUG
-        let arguments = ProcessInfo.processInfo.arguments
-        guard arguments.contains("-UITestFreshProfiles"), !arguments.contains("-UITestKeepSortOrder") else { return }
-        UserDefaults.standard.removeObject(forKey: RecordSortOrder.defaultsKey)
         #endif
     }
 

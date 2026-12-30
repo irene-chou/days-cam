@@ -15,10 +15,6 @@ struct RecordListView: View {
     var opensFirstRecordAtLaunch = false
 
     @State private var didOpenAtLaunch = false
-    /// 自訂 order: the row being dragged and how far it has moved (#767).
-    @State private var draggingID: UUID?
-    @State private var dragOffset: CGFloat = 0
-    @State private var rowHeight: CGFloat = 70
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -43,7 +39,6 @@ struct RecordListView: View {
             .navigationTitle("相簿")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { sortMenu }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         model.addRecord()
@@ -188,46 +183,33 @@ struct RecordListView: View {
     private var list: some View {
         List {
             ForEach(model.rows) { row in
-                HStack(spacing: 8) {
-                    Button {
-                        model.openWall(id: row.id)
-                    } label: {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.name)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundColor(CameraTheme.ink)
-                                    .lineLimit(1)
-                                Text(row.subtitle)
-                                    .font(.system(size: 13).monospacedDigit())
-                                    .foregroundColor(CameraTheme.inkSecondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                            if model.sortOrder != .custom {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(CameraTheme.inkTertiary)
-                            }
+                Button {
+                    model.openWall(id: row.id)
+                } label: {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.name)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(CameraTheme.ink)
+                                .lineLimit(1)
+                            Text(row.subtitle)
+                                .font(.system(size: 13).monospacedDigit())
+                                .foregroundColor(CameraTheme.inkSecondary)
+                                .lineLimit(1)
                         }
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(CameraTheme.inkTertiary)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(row.name)，\(row.subtitle)")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("recordRow")
-                    if model.sortOrder == .custom {
-                        dragHandle(for: row)
-                    }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
                 }
-                .background(GeometryReader { proxy in
-                    Color.clear.preference(key: RowHeightKey.self, value: proxy.size.height)
-                })
-                .offset(y: draggingID == row.id ? dragOffset : 0)
-                .zIndex(draggingID == row.id ? 1 : 0)
-                .opacity(draggingID == row.id ? 0.85 : 1)
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(row.name)，\(row.subtitle)")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("recordRow")
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -248,74 +230,14 @@ struct RecordListView: View {
                     .accessibilityIdentifier("recordEditButton")
                 }
             }
+            // Press and hold a row, then drag it: the order is the user's own (#770).
+            .onMove { source, destination in
+                model.moveRecords(fromOffsets: source, toOffset: destination)
+            }
         }
-        .onPreferenceChange(RowHeightKey.self) { rowHeight = $0 }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .accessibilityIdentifier("recordList")
-    }
-
-    /// 自訂 order: press and hold the handle, then drag the row (#767).
-    private func dragHandle(for row: RecordListModel.Row) -> some View {
-        Image(systemName: "line.3.horizontal")
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(CameraTheme.inkTertiary)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 4, coordinateSpace: .global)
-                    .onChanged { value in
-                        draggingID = row.id
-                        dragOffset = value.translation.height
-                    }
-                    .onEnded { value in
-                        finishDrag(of: row.id, translation: value.translation.height)
-                    }
-            )
-            .accessibilityLabel("拖曳調整順序")
-            .accessibilityIdentifier("recordSortHandle")
-    }
-
-    /// One checkable choice of the sort menu.
-    @ViewBuilder
-    private func sortOption(_ order: RecordSortOrder, title: String, subtitle: String? = nil) -> some View {
-        Toggle(isOn: Binding(get: { model.sortOrder == order }, set: { _ in model.setSortOrder(order) })) {
-            Text(title)
-            if let subtitle { Text(subtitle) }
-        }
-    }
-
-    /// Drops the dragged row where it was let go: the nearest row slot.
-    private func finishDrag(of id: UUID, translation: CGFloat) {
-        let rows = model.rows
-        defer {
-            withAnimation(.easeOut(duration: 0.15)) {
-                draggingID = nil
-                dragOffset = 0
-            }
-        }
-        guard let from = rows.firstIndex(where: { $0.id == id }), rowHeight > 0 else { return }
-        let to = min(max(from + Int((translation / rowHeight).rounded()), 0), rows.count - 1)
-        guard to != from else { return }
-        model.moveRecords(fromOffsets: [from], toOffset: to > from ? to + 1 : to)
-    }
-
-    /// 排序 menu at the top left; off while there is no record.
-    private var sortMenu: some View {
-        Menu {
-            Section("排序方式") {
-                sortOption(.recentlyUpdated, title: "最近更新")
-                sortOption(.startDate, title: "起始日", subtitle: "最早開始的在上面")
-                sortOption(.name, title: "名稱")
-                sortOption(.custom, title: "自訂", subtitle: "按住右邊把手拖曳")
-            }
-        } label: {
-            Image(systemName: "arrow.up.arrow.down")
-                .frame(width: 34, height: 34)
-        }
-        .disabled(model.rows.isEmpty)
-        .accessibilityLabel("排序")
-        .accessibilityIdentifier("recordSortButton")
     }
 
     // MARK: - Opening a record
@@ -347,12 +269,6 @@ struct RecordListView: View {
     }
 }
 
-
-/// A row's height, read so a drag can tell how many rows it crossed.
-private struct RowHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
 
 /// The upward triangle of the first-record bubble.
 private struct BubbleArrow: Shape {

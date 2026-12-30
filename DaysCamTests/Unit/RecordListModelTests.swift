@@ -22,6 +22,8 @@ final class RecordListModelTests: XCTestCase {
         suiteName = "RecordListModelTests-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         clock = Clock(try XCTUnwrap(DateFixture.date(2026, 1, 10, hour: 8)))
+        // The sort-menu migration is tested on its own; other tests keep store order.
+        defaults.set(true, forKey: RecordSortMigration.doneKey)
     }
 
     override func tearDownWithError() throws {
@@ -154,24 +156,24 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertEqual(model.rows.first { $0.name == "預產期" }?.subtitle, "還有 5 天 · —")
     }
 
-    /// 4: newest `updatedAt` first.
-    func testRowsAreNewestFirst() throws {
+    /// 4: rows keep the store's order whatever `updatedAt` says (#770).
+    func testRowsKeepStoreOrderWhateverWasEditedLast() throws {
         let store = makeStore()
         let a = try addRecord("甲", to: store)
         try addRecord("乙", to: store)
         let model = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
-        XCTAssertEqual(model.rows.map(\.name).prefix(2), ["乙", "甲"])
+        XCTAssertEqual(model.rows.map(\.name).suffix(2), ["甲", "乙"])
 
         clock.now = clock.now.addingTimeInterval(600)
         var edited = try XCTUnwrap(store.profiles.first { $0.id == a.id })
         edited.name = "甲改"
         try store.update(edited)
-        XCTAssertEqual(model.rows.first?.name, "甲改")
+        XCTAssertEqual(model.rows.map(\.name).suffix(2), ["甲改", "乙"])
     }
 
-    // MARK: Sort order (#767)
+    // MARK: Own order (#770)
 
-    private func sortFixture() throws -> (ProfileStore, [CameraProfile]) {
+    private func orderFixture() throws -> (ProfileStore, [CameraProfile]) {
         let store = makeStore()
         let seeded = try XCTUnwrap(store.profiles.first)
         let b = try addRecord("B 相簿", to: store, start: DateFixture.components(2026, 1, 5))
@@ -180,65 +182,81 @@ final class RecordListModelTests: XCTestCase {
         return (store, [seeded, b, a, c])
     }
 
-    /// 767-1 and 767-2: default is recently updated; each order sorts right.
-    func test_767_1_everyOrderSortsCorrectly() throws {
-        let (store, all) = try sortFixture()
-        let (seeded, b, a, c) = (all[0], all[1], all[2], all[3])
+    /// Rows follow the store's array order, and a drag persists.
+    func test_770_rowsFollowStoreOrderAndMovesPersist() throws {
+        let (store, all) = try orderFixture()
         let model = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
-        XCTAssertEqual(model.sortOrder, .recentlyUpdated, "767-2 default")
-        XCTAssertEqual(model.sortedProfiles.map(\.id), [c.id, a.id, b.id, seeded.id], "767-2 same as before")
-
-        model.setSortOrder(.startDate)
-        let startDateOrder = model.sortedProfiles.map(\.id)
-        XCTAssertEqual(Array(startDateOrder.prefix(1)), [c.id], "earliest first")
-        XCTAssertEqual(Array(startDateOrder.dropFirst().prefix(2)), [a.id, b.id], "same day falls back to name")
-
-        model.setSortOrder(.name)
-        XCTAssertEqual(model.sortedProfiles.map(\.name).filter { $0 != seeded.name }, ["A 相簿", "B 相簿", "C 相簿"],
-                       "the system locale decides where the seeded name falls, so it is left out")
-    }
-
-    func test_767_2_unknownStoredValueFallsBackToDefault() {
-        defaults.set("bogus", forKey: RecordSortOrder.defaultsKey)
-        XCTAssertEqual(RecordSortOrder.stored(in: defaults), .recentlyUpdated)
-        defaults.removeObject(forKey: RecordSortOrder.defaultsKey)
-        XCTAssertEqual(RecordSortOrder.stored(in: defaults), .recentlyUpdated)
-    }
-
-    /// 767-3: switching to 自訂 saves the screen's order; moves persist.
-    func test_767_3_customSavesTheScreenOrderAndMovesPersist() throws {
-        let (store, _) = try sortFixture()
-        let model = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
-        model.setSortOrder(.name)
-        XCTAssertEqual(store.profiles.map(\.name), [ProfileStore.defaultProfileName, "B 相簿", "A 相簿", "C 相簿"], "other modes keep store order (767-4)")
-        let onScreen = model.sortedProfiles.map(\.id)
-        model.setSortOrder(.custom)
-        XCTAssertEqual(store.profiles.map(\.id), onScreen, "store order = what was on screen")
-        XCTAssertEqual(model.sortedProfiles.map(\.id), onScreen, "no jump")
+        XCTAssertEqual(model.rows.map(\.id), all.map(\.id))
 
         model.moveRecords(fromOffsets: [3], toOffset: 0)
-        let moved = model.sortedProfiles.map(\.id)
-        XCTAssertEqual(moved.first, onScreen.last)
-        let reloaded = makeStore()
-        XCTAssertEqual(reloaded.profiles.map(\.id), moved, "persisted")
-        XCTAssertEqual(makeModel(store: reloaded, library: FakeRecordAlbumLibrary(status: .denied)).sortOrder, .custom)
+        let moved = [all[3], all[0], all[1], all[2]].map(\.id)
+        XCTAssertEqual(model.rows.map(\.id), moved)
+        XCTAssertEqual(makeStore().profiles.map(\.id), moved, "persisted")
     }
 
-    /// 767-4: in 自訂 a new record is first; in other orders the store order is untouched.
-    func test_767_4_newRecordGoesFirstOnlyInCustom() throws {
-        let (store, _) = try sortFixture()
-        let before = store.profiles.map(\.id)
+    /// The new record goes first once the checkmark confirms it; backing out leaves the order alone.
+    func test_770_newRecordGoesFirstOnConfirm() throws {
+        let (store, all) = try orderFixture()
         let model = makeModel(store: store, library: FakeRecordAlbumLibrary(status: .denied))
-        model.setSortOrder(.name)
         model.addRecord()
-        XCTAssertEqual(Array(store.profiles.map(\.id).prefix(before.count)), before, "appended in other orders")
         model.path = []
+        XCTAssertEqual(store.profiles.map(\.id), all.map(\.id), "discarded draft changes nothing")
 
-        model.setSortOrder(.custom)
         model.addRecord()
         let newID = try XCTUnwrap(model.path.first?.recordID)
-        XCTAssertEqual(store.profiles.first?.id, newID, "first in 自訂")
-        XCTAssertEqual(model.sortedProfiles.first?.id, newID)
+        _ = model.confirmNewRecord()
+        XCTAssertEqual(model.rows.first?.id, newID)
+        XCTAssertEqual(Array(model.rows.map(\.id).dropFirst()), all.map(\.id))
+        XCTAssertEqual(makeStore().profiles.first?.id, newID, "persisted")
+    }
+
+    // MARK: Sort-menu migration (#770)
+
+    private func migrated(_ legacy: String?) throws -> ([String], UserDefaults) {
+        let (store, _) = try orderFixture()
+        defaults.removeObject(forKey: RecordSortMigration.doneKey)
+        if let legacy { defaults.set(legacy, forKey: RecordSortMigration.legacyKey) }
+        RecordSortMigration.run(store: store, defaults: defaults)
+        return (makeStore().profiles.map(\.name), defaults)
+    }
+
+    /// No stored choice meant 最近更新: newest `updatedAt` first, saved once.
+    func test_770_migrationWithoutAChoiceSavesRecentlyUpdatedOrder() throws {
+        let (names, defaults) = try migrated(nil)
+        XCTAssertEqual(names, ["C 相簿", "A 相簿", "B 相簿", ProfileStore.defaultProfileName])
+        XCTAssertNil(defaults.object(forKey: RecordSortMigration.legacyKey))
+        XCTAssertTrue(defaults.bool(forKey: RecordSortMigration.doneKey))
+    }
+
+    func test_770_migrationKeepsTheStartDateAndNameOrders() throws {
+        let (byStart, _) = try migrated("startDate")
+        XCTAssertEqual(byStart.first(where: { $0 != ProfileStore.defaultProfileName }), "C 相簿", "earliest start first")
+        XCTAssertLessThan(try XCTUnwrap(byStart.firstIndex(of: "A 相簿")), try XCTUnwrap(byStart.firstIndex(of: "B 相簿")),
+                          "same day by name")
+    }
+
+    func test_770_migrationNameOrder() throws {
+        let (names, _) = try migrated("name")
+        XCTAssertEqual(names.filter { $0 != ProfileStore.defaultProfileName }, ["A 相簿", "B 相簿", "C 相簿"])
+    }
+
+    /// A custom choice only loses its key; the order is already the store's.
+    func test_770_migrationOfCustomKeepsStoreOrderAndRunsOnce() throws {
+        let (store, all) = try orderFixture()
+        defaults.removeObject(forKey: RecordSortMigration.doneKey)
+        defaults.set("custom", forKey: RecordSortMigration.legacyKey)
+        RecordSortMigration.run(store: store, defaults: defaults)
+        XCTAssertEqual(store.profiles.map(\.id), all.map(\.id))
+        XCTAssertNil(defaults.object(forKey: RecordSortMigration.legacyKey))
+
+        // A later launch never rearranges again, even without any key.
+        model_dragAndRelaunch(store: store)
+        XCTAssertEqual(store.profiles.map(\.id), [all[3], all[0], all[1], all[2]].map(\.id))
+    }
+
+    private func model_dragAndRelaunch(store: ProfileStore) {
+        try? store.move(fromOffsets: [3], toOffset: 0)
+        RecordSortMigration.run(store: store, defaults: defaults)
     }
 
     // MARK: Deleting (5)
