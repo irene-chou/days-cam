@@ -4,9 +4,9 @@ import SwiftUI
 ///
 /// Each photo is shown at its own aspect ratio, the plain original unless
 /// 疊字 is on (`PhotoDetailModel.pageImage`, #699, #738); swiping moves
-/// through the wall's order. The bottom bar (#774) holds 文字樣式, the wide
-/// 匯出 that opens the export sheet the batch export uses, with just this
-/// photo, and 刪除 that asks remove-or-delete (FR-18.6).
+/// through the wall's order. 文字樣式 sits at the top right; the bottom bar
+/// (#774) holds the wide 匯出 that opens the export sheet the batch export
+/// uses, with just this photo, and 刪除 that asks remove-or-delete (FR-18.6).
 struct PhotoDetailView: View {
     @StateObject private var model: PhotoDetailModel
     @Environment(\.dismiss) private var dismiss
@@ -41,6 +41,7 @@ struct PhotoDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { titleView }
+            ToolbarItem(placement: .topBarTrailing) { styleButton }
         }
         .tint(CameraTheme.active)
         .onAppear {
@@ -88,20 +89,26 @@ struct PhotoDetailView: View {
         .accessibilityIdentifier("photoDetailTitle")
     }
 
+    /// 文字樣式 at the top right (#774): opens the record's style page, and is
+    /// pressable for a photo without a date too.
+    private var styleButton: some View {
+        Button {
+            stylingPhoto = model.currentPhoto
+        } label: {
+            Image(systemName: "text.below.photo")
+        }
+        .disabled(model.currentPhoto == nil)
+        .accessibilityLabel("文字樣式")
+        .accessibilityIdentifier("photoDetailStyleButton")
+    }
+
     // MARK: - Bottom bar (#679)
 
-    /// 文字樣式｜匯出｜刪除: 匯出 is the wide primary capsule, the other two are
-    /// icon keys at its sides (#774). 文字樣式 opens the record's style page
-    /// and is pressable for a photo without a date too. 匯出 is off for a
-    /// photo without a date (§6.1.3); 刪除 asks remove-or-delete, its popover
-    /// pointing at it.
+    /// 匯出｜刪除: 匯出 is the wide primary capsule, 刪除 an icon key at its
+    /// right (#774). 匯出 is off for a photo without a date (§6.1.3); 刪除
+    /// asks remove-or-delete, its popover pointing at it.
     private var actionBar: some View {
         PrimaryActionBar {
-            BarIconButton(systemImage: "text.below.photo", label: "文字樣式", color: CameraTheme.ink) {
-                stylingPhoto = model.currentPhoto
-            }
-            .disabled(model.currentPhoto == nil)
-            .accessibilityIdentifier("photoDetailStyleButton")
             PrimaryCapsuleButton(title: "匯出", systemImage: "square.and.arrow.up") {
                 model.beginExport()
             }

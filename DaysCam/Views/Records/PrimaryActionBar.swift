@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A bottom bar built around one wide primary action (#774): the wall's
-/// 加入照片｜拍照 (PRD 2.0 FR-17.6) and the viewer's 文字樣式｜匯出｜刪除
+/// 加入照片｜拍照 (PRD 2.0 FR-17.6) and the viewer's 匯出｜刪除
 /// (FR-18.5). The `PrimaryCapsuleButton` takes the width the
 /// `BarIconButton`s beside it leave.
 struct PrimaryActionBar<Content: View>: View {
