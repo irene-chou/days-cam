@@ -9,12 +9,17 @@ enum RecordSortMigration {
     /// Set once the migration has run, so a later launch never rearranges again.
     static let doneKey = "dayscam.recordSortMigrated"
 
-    /// Runs the migration at most once per install.
+    /// Runs the migration at most once per install. A failed save leaves the
+    /// old setting and the done flag alone, so the next launch tries again.
     static func run(store: ProfileStore, defaults: UserDefaults) {
         guard !defaults.bool(forKey: doneKey) else { return }
         let legacy = defaults.string(forKey: legacyKey)
         if legacy != "custom" {
-            try? store.reorder(toIDs: arranged(store.profiles, as: legacy).map(\.id))
+            do {
+                try store.reorder(toIDs: arranged(store.profiles, as: legacy).map(\.id))
+            } catch {
+                return
+            }
         }
         defaults.removeObject(forKey: legacyKey)
         defaults.set(true, forKey: doneKey)

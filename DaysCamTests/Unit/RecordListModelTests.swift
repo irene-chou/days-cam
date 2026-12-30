@@ -254,6 +254,27 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertEqual(store.profiles.map(\.id), [all[3], all[0], all[1], all[2]].map(\.id))
     }
 
+    /// A save that fails keeps the old choice and retries on the next launch.
+    func test_770_failedMigrationSaveRetriesNextLaunch() throws {
+        _ = try orderFixture()
+        defaults.removeObject(forKey: RecordSortMigration.doneKey)
+        defaults.set("name", forKey: RecordSortMigration.legacyKey)
+        let clock = clock
+        let failing = ProfileStore(directory: directory, calendar: DateFixture.taipei, now: { clock.now },
+                                   defaults: defaults, scheduler: ProfileStore.immediateScheduler,
+                                   dataWriter: { _, _ in throw CocoaError(.fileWriteOutOfSpace) })
+        failing.load()
+        RecordSortMigration.run(store: failing, defaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: RecordSortMigration.doneKey), "not marked done")
+        XCTAssertEqual(defaults.string(forKey: RecordSortMigration.legacyKey), "name", "old choice kept")
+
+        let store = makeStore()
+        RecordSortMigration.run(store: store, defaults: defaults)
+        XCTAssertEqual(makeStore().profiles.map(\.name).filter { $0 != ProfileStore.defaultProfileName },
+                       ["A 相簿", "B 相簿", "C 相簿"], "retried and saved")
+        XCTAssertTrue(defaults.bool(forKey: RecordSortMigration.doneKey))
+    }
+
     private func model_dragAndRelaunch(store: ProfileStore) {
         try? store.move(fromOffsets: [3], toOffset: 0)
         RecordSortMigration.run(store: store, defaults: defaults)
