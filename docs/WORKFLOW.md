@@ -101,9 +101,9 @@ gh api --paginate repos/irene-chou/days-cam/pulls/<N>/reviews
 
 - Developer：在原本的開發 session 處理，不開新 session 重讀。必修逐條處理，同意則修正、相關測試通過後 push，回覆「已修正：<commit>」；不同意要說明並交 Lead／人類裁決。建議可自行取捨並簡短回覆理由。
 - Codex connector：高風險卡必觸發；一般卡在 Action 沒結果或需要第二意見時觸發。轉 ready 後與每輪修正集中 push 完後，各在最新 commit 留一次 `@codex review`；同 SHA 已在 review 時勿重複觸發。P0／P1 須處理；沒有留言不代表通過，要確認 review 對象是最新 SHA。
-- Lead：依既有巡檢安排檢查開啟的 PR，按所有權派修；凡符合 AGENTS 的 `needs-human` 條件就加 label，並在 PR 留言列出要人類看什麼（驗收編號、截圖連結、待裁決條目）。人類回覆後記到 PR 並移除。
-- 合併前確認同 SHA 的 `qa=success`、沒有 `needs-human`，以及 review gate：一般卡至少一個 approve、`risk:high` 卡 Claude 與 Codex 各一個 approve，定義見 AGENTS。Claude approve 看 `APPROVED` review 的 `commit_id` 等於最新 `headRefOid`；Codex approve 看 connector review 針對最新 SHA 且沒有 P0／P1；任何 review 的必修／P0／P1 已修正或已裁決。Lead 在 PR 留言記錄核對結果。PR aggregate decision 不能代替 SHA 比對。
-- 看板：可合併候選 `is:pr is:open draft:false status:success -label:needs-human`（再逐一核對 review gate）；等人類 `is:pr is:open label:needs-human`。搜尋只是入口，仍需上述最終檢查。
+- Lead：依既有巡檢安排檢查開啟的 PR，按所有權派修；凡符合 AGENTS 的 `needs-human` 條件就加 label，並在 PR 留言列出要人類看什麼（驗收編號、截圖連結、待裁決條目）。人類回覆後記到 PR 並移除；人類直接合併也算確認，Lead 於合併後收尾時記錄並移除（AGENTS，#790）。
+- 合併前確認同 SHA 的 `qa=success`、`needs-human` 的待確認項目已列在 PR（由人類確認；人類親自合併即視為確認），以及 review gate：一般卡至少一個 approve、`risk:high` 卡 Claude 與 Codex 各一個 approve，定義見 AGENTS。Claude approve 看 `APPROVED` review 的 `commit_id` 等於最新 `headRefOid`；Codex approve 看 connector review 針對最新 SHA 且沒有 P0／P1；任何 review 的必修／P0／P1 已修正或已裁決。Lead 在 PR 留言記錄核對結果。PR aggregate decision 不能代替 SHA 比對。
+- 看板：可合併候選 `is:pr is:open draft:false status:success`（再逐一核對 review gate；帶 `needs-human` 的要人類看過待確認項目才合併）；等人類 `is:pr is:open label:needs-human`。搜尋只是入口，仍需上述最終檢查。
 
 ## QA
 
@@ -147,7 +147,7 @@ description 至多 140 字元，完整結果留 PR。設定 PR 使用實際檢�
 <img src="https://github.com/irene-chou/days-cam/blob/qa-screenshots/pr-<N>/<檔名>?raw=true" width="280">
 ```
 
-標明驗收編號，可表格並排。需要多 PR／設計稿總覽時 Lead 做確認頁；人類在 PR 或對話確認，由 Lead 記到 PR 並移除 `needs-human`。任務卡寫「截圖推 qa-screenshots 並貼 PR」。
+標明驗收編號，可表格並排。需要多 PR／設計稿總覽時 Lead 做確認頁；人類在 PR 或對話確認，由 Lead 記到 PR 並移除 `needs-human`；人類看過後直接合併也算確認，Lead 於合併後收尾時補記並移除。任務卡寫「截圖推 qa-screenshots 並貼 PR」。
 
 ### 驗收指令規則
 

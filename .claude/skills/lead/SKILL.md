@@ -81,7 +81,7 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 | Claude bot | APPROVED @xxxxxxx |
 | Codex | （risk:high 才需要）無 P0／P1 @xxxxxxx |
 | qa | 免 qa／qa agent success @xxxxxxx |
-| needs-human | 無 ／ 列出待確認編號 |
+| needs-human | 無 ／ 列出待確認編號與截圖連結（人類合併即視為確認，不必先移除 label） |
 可合併：`gh pr merge N --squash --delete-branch`
 ```
 
@@ -93,7 +93,7 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 
 ## 6. 合併後收尾
 
-1. `gh issue close <N>`（若 Closes 沒自動關）。
+1. `gh issue close <N>`（若 Closes 沒自動關）。PR 合併時還帶著 `needs-human`：在 PR 留言「人類於合併時確認：<待確認項目>」，再移除 label（AGENTS，#790）。
 2. `git worktree remove --force ~/.claude-worktrees/task<N>`；`ssh $SIM_HOST 'rm -rf ~/dayscam-work/task<N>-* /tmp/dd-task<N>*'`（確認沒有 xcodebuild 在用）。
 3. 其他開著的分支：`git merge-tree` 查衝突，有衝突就 rebase＋`--force-with-lease`＋重跑相關測試＋等 bot 重審，再補 gate 留言。
 4. 階段任務全合併後，由 Lead 開 `release/<版本>-1` 升版 PR（重傳同版只升 build 號用 `release/<版本>-<號>`）（改 `project.yml` 的 `MARKETING_VERSION`，`CURRENT_PROJECT_VERSION` 歸 1，這支跑完整 CI）；內文附「此版本的新增功能」（App Store 文案，見 docs/RELEASE.md）。
