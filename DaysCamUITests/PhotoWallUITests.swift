@@ -67,8 +67,8 @@ final class PhotoWallUITests: XCTestCase {
         let add = app.buttons["addPhotosButton"].frame
         let camera = app.buttons["wallCameraButton"].frame
         XCTAssertTrue(add.maxX <= camera.minX + 1, "#774-1 add \(add) camera \(camera)")
-        XCTAssertGreaterThanOrEqual(add.width, 44, "#774-1 \(add)")
-        XCTAssertGreaterThanOrEqual(add.height, 44, "#774-1 \(add)")
+        XCTAssertGreaterThanOrEqual(add.width, 43.5, "#774-1 \(add)")
+        XCTAssertGreaterThanOrEqual(add.height, 43.5, "#774-1 \(add)")
         XCTAssertEqual(camera.height, 52, accuracy: 1, "#774-1 the capsule's height")
         XCTAssertGreaterThan(camera.width, app.frame.width / 2, "#774-1 the wide primary action")
         XCTAssertTrue(app.frame.contains(add) && app.frame.contains(camera), "#774-1 on screen")

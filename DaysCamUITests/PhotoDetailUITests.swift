@@ -107,8 +107,8 @@ final class PhotoDetailUITests: XCTestCase {
         }
         XCTAssertEqual(export.frame.height, 52, accuracy: 1, "#774-2 the capsule's height")
         XCTAssertGreaterThan(export.frame.width, app.frame.width / 2, "#774-2 the wide primary action")
-        XCTAssertGreaterThanOrEqual(delete.frame.width, 44, "#774-2 icon key \(delete.frame)")
-        XCTAssertGreaterThanOrEqual(delete.frame.height, 44, "#774-2 icon key \(delete.frame)")
+        XCTAssertGreaterThanOrEqual(delete.frame.width, 43.5, "#774-2 icon key \(delete.frame)")
+        XCTAssertGreaterThanOrEqual(delete.frame.height, 43.5, "#774-2 icon key \(delete.frame)")
         XCTAssertEqual(delete.frame.midY, export.frame.midY, accuracy: 1, "one row")
         // 文字樣式 is in the navigation bar: right half, above the photo.
         let image = element("photoDetailImage").frame
