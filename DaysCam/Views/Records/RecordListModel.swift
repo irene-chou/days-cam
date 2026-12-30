@@ -66,6 +66,8 @@ final class RecordListModel: ObservableObject {
     }
     /// Bumped to re-read counts and album names when the library changed.
     @Published private(set) var libraryRevision = 0
+    /// How the list is ordered; stored in `defaults` (#767).
+    @Published private(set) var sortOrder: RecordSortOrder
     /// True for the one launch right after `ProfileStore.load()` found an
     /// unreadable profile file and re-seeded (PRD 0.1 §7.3, 15.1). Read once
     /// at `init`: the store only sets it during `load()`, which has already
@@ -79,6 +81,7 @@ final class RecordListModel: ObservableObject {
     /// every camera so album creation, "加入照片" and camera saves never make
     /// a second album for a record (#651).
     let saveCoordinator: CaptureSaveCoordinator
+    private let defaults: UserDefaults
     private let calendar: Calendar
     private let calculator: DayCountCalculator
     private let renderer: TemplateRenderer
@@ -108,6 +111,7 @@ final class RecordListModel: ObservableObject {
     init(store: ProfileStore,
          library: any RecordAlbumLibrary,
          saveCoordinator: CaptureSaveCoordinator? = nil,
+         defaults: UserDefaults = .standard,
          calendar: Calendar = .autoupdatingCurrent,
          calculator: DayCountCalculator? = nil,
          renderer: TemplateRenderer = TemplateRenderer(),
@@ -120,6 +124,8 @@ final class RecordListModel: ObservableObject {
         self.openSettings = openSettings ?? { UIApplication.shared.open($0) }
         let calculator = calculator ?? DayCountCalculator(calendar: calendar)
         self.store = store
+        self.defaults = defaults
+        self.sortOrder = RecordSortOrder.stored(in: defaults)
         self.library = library
         let coordinator = saveCoordinator ?? CaptureSaveCoordinator()
         self.saveCoordinator = coordinator
@@ -238,14 +244,41 @@ final class RecordListModel: ObservableObject {
 
     // MARK: - Rows
 
-    /// Records newest-modified first (FR-16.5).
+    /// Records in the chosen `sortOrder` (FR-16.5, #767).
     var rows: [Row] {
         _ = libraryRevision
         return sortedProfiles.map { Row(id: $0.id, name: $0.name, subtitle: subtitle(for: $0)) }
     }
 
     var sortedProfiles: [CameraProfile] {
-        profiles.sorted { $0.updatedAt > $1.updatedAt }
+        sortOrder.sorted(profiles)
+    }
+
+    /// Chooses how the list is ordered. Switching to 自訂 first saves the
+    /// order on screen as the store order, so nothing jumps; if that save
+    /// fails the choice is not applied.
+    func setSortOrder(_ order: RecordSortOrder) {
+        guard order != sortOrder else { return }
+        if order == .custom {
+            do {
+                try store.reorder(toIDs: sortedProfiles.map(\.id))
+            } catch {
+                lastError = error
+                return
+            }
+        }
+        sortOrder = order
+        order.store(in: defaults)
+    }
+
+    /// Drag-to-reorder in 自訂 order; the offsets are the list's own.
+    func moveRecords(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard sortOrder == .custom else { return }
+        do {
+            try store.move(fromOffsets: source, toOffset: destination)
+        } catch {
+            lastError = error
+        }
     }
 
     /// "今天第 N 天 · M 張" (FR-16.2).
@@ -439,6 +472,10 @@ final class RecordListModel: ObservableObject {
         let previousSelectedID = store.selectedProfileID
         do {
             let added = try store.add(newProfile)
+            // In 自訂 order a new record goes first, where the user sees it.
+            if sortOrder == .custom, store.profiles.count > 1 {
+                try store.move(fromOffsets: [store.profiles.count - 1], toOffset: 0)
+            }
             draftID = added.id
             draftPreviousSelectedID = previousSelectedID
             path = [.editor(added.id)]

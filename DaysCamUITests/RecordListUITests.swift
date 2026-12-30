@@ -5,6 +5,7 @@ import XCTest
 /// are also written there for the PR.
 final class RecordListUITests: XCTestCase {
     private var app: XCUIApplication!
+    private var profilesName = ""
 
     override func setUp() {
         super.setUp()
@@ -15,6 +16,7 @@ final class RecordListUITests: XCTestCase {
     /// into the same profile directory, so the record reads "第 10 天".
     private func launch(extra: [String] = []) {
         let profiles = UUID().uuidString
+        profilesName = profiles
         let seeding = XCUIApplication()
         seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
         seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
@@ -181,5 +183,72 @@ final class RecordListUITests: XCTestCase {
         XCTAssertTrue(options.element(boundBy: 1).waitForExistence(timeout: 15), "764-4 albums listed")
         XCTAssertFalse(loading.exists, "764-4 skeleton gone")
         shot("album-picker-loaded")
+    }
+
+    // MARK: - Sort order (#767)
+
+    /// The records' names in list order (the prefix of each row's label).
+    private func rowNames() -> [String] {
+        app.descendants(matching: .any).matching(identifier: "recordRow").allElementsBoundByIndex
+            .map { $0.label.components(separatedBy: "，").first ?? $0.label }
+    }
+
+    private func chooseSort(_ title: String) {
+        app.buttons["recordSortButton"].tap()
+        let option = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "menu option \(title)")
+        option.tap()
+    }
+
+    /// 6 and 7: 名稱 reorders the list; 自訂 shows handles, a drag reorders,
+    /// and the order and the choice survive a relaunch.
+    func testSortByNameThenCustomDragPersists() {
+        launch(extra: ["-UITestRecordPhotos", "0", "-UITestSecondRecord", "Alpha", "-UITestRecordCount", "3"])
+        XCTAssertTrue(app.buttons["recordSortButton"].waitForExistence(timeout: 10))
+        XCTAssertEqual(Set(rowNames()), ["Alpha", "Alpha 3", "我的相簿"])
+        app.buttons["recordSortButton"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '起始日'")).firstMatch
+            .waitForExistence(timeout: 5))
+        shot("record-sort-menu")
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '名稱'")).firstMatch.tap()
+        let byName = rowNames()
+        XCTAssertEqual(byName.filter { $0.hasPrefix("Alpha") }, ["Alpha", "Alpha 3"], "6 name order")
+        XCTAssertFalse(element("recordSortHandle").exists, "no handles outside 自訂")
+
+        chooseSort("自訂")
+        XCTAssertTrue(element("recordSortHandle").waitForExistence(timeout: 5), "6 handles in 自訂")
+        XCTAssertEqual(rowNames(), byName, "switching does not jump")
+        shot("record-sort-custom")
+
+        let handles = app.descendants(matching: .any).matching(identifier: "recordSortHandle")
+        let rows = app.descendants(matching: .any).matching(identifier: "recordRow")
+        let target = rows.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+        handles.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.3, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
+        let dragged = Array(byName.dropFirst()) + [byName[0]]
+        XCTAssertEqual(rowNames(), dragged, "6 dragged to the end")
+
+        app.terminate()
+        app = XCUIApplication()
+        app.launchArguments += ["-UITestSkipOnboarding", "-UITestFreshProfiles", profilesName, "-UITestKeepSortOrder"]
+        app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
+        app.launch()
+        XCTAssertTrue(app.buttons["recordSortButton"].waitForExistence(timeout: 10))
+        XCTAssertEqual(rowNames(), dragged, "6 order kept after relaunch")
+        XCTAssertTrue(element("recordSortHandle").exists, "6 still 自訂")
+    }
+
+    /// No record: the sort button is there but off.
+    func testSortButtonIsDisabledWithoutRecords() {
+        app = XCUIApplication()
+        // No -UITestSkipOnboarding: that keeps the old seeded 我的相簿.
+        app.launchArguments += ["-UITestFreshProfiles", UUID().uuidString, "-UITestRecordPhotos", "0"]
+        app.launch()
+        let button = app.buttons["recordSortButton"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        XCTAssertTrue(element("recordListEmptyState").waitForExistence(timeout: 5), "no record yet")
+        button.tap()
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '起始日'")).firstMatch
+            .waitForExistence(timeout: 2), "the menu does not open with no record")
     }
 }

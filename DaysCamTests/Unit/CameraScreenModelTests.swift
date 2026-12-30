@@ -225,7 +225,8 @@ final class CameraScreenModelTests: XCTestCase {
                            loadLatestPhoto: @escaping @MainActor (UUID) async -> UIImage? = { _ in nil },
                            reportFailureAfterClose: @escaping @MainActor (CaptureAlertError, Int) -> Void = { _, _ in },
                            reportRecordWriteFailure: @escaping @MainActor (Error) -> Void = { _ in },
-                           saveTimeout: TimeInterval = 30) throws
+                           saveTimeout: TimeInterval = 30,
+                           recordSortDefaults: UserDefaults? = nil) throws
         -> (CameraScreenModel, CameraService, EmptyDeviceProvider, ProfileStore) {
         let resolvedClock = try clock ?? MutableClock(fixedNow())
         let provider = EmptyDeviceProvider()
@@ -250,7 +251,8 @@ final class CameraScreenModelTests: XCTestCase {
                                       reportFailureAfterClose: reportFailureAfterClose,
                                       reportRecordWriteFailure: reportRecordWriteFailure,
                                       scheduleToastDismiss: scheduleToastDismiss,
-                                      saveTimeout: saveTimeout)
+                                      saveTimeout: saveTimeout,
+                                      recordSortDefaults: recordSortDefaults ?? defaults)
         return (model, service, provider, store)
     }
 
@@ -478,6 +480,23 @@ final class CameraScreenModelTests: XCTestCase {
         XCTAssertEqual(choices.first { $0.id == second.id }?.dayText, "還有 31 天", "a start date ahead counts down")
         XCTAssertEqual(choices.filter(\.isSelected).map(\.id), [first.id], "655-3 the camera's record is checked")
         XCTAssertEqual(model.selectedRecordName, "小寶")
+    }
+
+    /// 767-5: the switcher follows the list's chosen order.
+    func test_767_5_menuFollowsTheChosenSortOrder() throws {
+        let clock = MutableClock(try fixedNow())
+        let store = makeProfileStore(clock: clock)
+        let seeded = try XCTUnwrap(store.profiles.first)
+        clock.current = clock.current.addingTimeInterval(60)
+        let b = try addRecord(to: store, name: "B 相簿")
+        clock.current = clock.current.addingTimeInterval(60)
+        let a = try addRecord(to: store, name: "A 相簿")
+        RecordSortOrder.name.store(in: defaults)
+        let (model, _, _, _) = try makeModel(clock: clock, profileStore: store, record: a)
+        XCTAssertEqual(model.recordChoices.map(\.id).filter { $0 != seeded.id }, [a.id, b.id], "name order")
+
+        RecordSortOrder.custom.store(in: defaults)
+        XCTAssertEqual(model.recordChoices.map(\.id), [seeded.id, b.id, a.id], "custom = store order")
     }
 
     /// 655-3: picking another record renames the switcher, moves the check
