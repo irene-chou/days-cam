@@ -179,7 +179,7 @@ struct RulesTabView: View {
     private var todayShortLabel: some View {
         Text(model.todayShortText)
             .font(.subheadline.weight(.semibold))
-            .foregroundColor(CameraTheme.active)
+            .foregroundColor(CameraTheme.activeText)
             .lineLimit(1)
             .accessibilityIdentifier("rulesDateShortText")
     }
