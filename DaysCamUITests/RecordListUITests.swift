@@ -171,14 +171,14 @@ final class RecordListUITests: XCTestCase {
         albumRow.tap()
         XCTAssertTrue(element("albumPicker").waitForExistence(timeout: 5))
         let loading = element("albumPickerLoading")
-        XCTAssertTrue(loading.waitForExistence(timeout: 3), "764-4 loading shown")
+        XCTAssertTrue(loading.waitForExistence(timeout: 3), "764-4 skeleton shown")
         let options = app.descendants(matching: .any).matching(identifier: "albumOption")
         XCTAssertEqual(options.count, 1, "764-4 only the create row while loading")
         XCTAssertTrue(options.firstMatch.label.contains("建立新相簿"), "764-4 \(options.firstMatch.label)")
         shot("album-picker-loading")
 
         XCTAssertTrue(options.element(boundBy: 1).waitForExistence(timeout: 15), "764-4 albums listed")
-        XCTAssertFalse(loading.exists, "764-4 spinner gone")
+        XCTAssertFalse(loading.exists, "764-4 skeleton gone")
         shot("album-picker-loaded")
     }
 }

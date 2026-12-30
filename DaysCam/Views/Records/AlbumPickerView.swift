@@ -9,6 +9,9 @@ struct AlbumPickerView: View {
         _model = StateObject(wrappedValue: model)
     }
 
+    /// Title bar widths (fraction of the row) of the loading skeleton.
+    private static let skeletonTitleWidths: [CGFloat] = [0.55, 0.40, 0.65, 0.35]
+
     var body: some View {
         List {
             ForEach(model.options) { option in
@@ -45,17 +48,17 @@ struct AlbumPickerView: View {
                 .listRowBackground(Color.clear)
             }
             if model.isLoading {
-                VStack(spacing: 8) {
-                    ProgressView()
-                    Text("正在讀取「照片」App 的相簿…")
-                        .font(.footnote)
-                        .foregroundColor(CameraTheme.inkSecondary)
-                        .accessibilityIdentifier("albumPickerLoading")
+                ForEach(Array(Self.skeletonTitleWidths.enumerated()), id: \.offset) { index, width in
+                    AlbumSkeletonRow(titleWidth: width)
+                        .allowsHitTesting(false)
+                        // One element for the whole group: the first row
+                        // speaks, the rest stay out of the tree.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("正在讀取「照片」App 的相簿")
+                        .accessibilityHidden(index != 0)
+                        .accessibilityIdentifier(index == 0 ? "albumPickerLoading" : "albumPickerLoadingRow")
+                        .listRowBackground(Color.clear)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)
@@ -78,5 +81,51 @@ struct AlbumPickerView: View {
 
     private var errorBinding: Binding<Bool> {
         Binding(get: { model.lastError != nil }, set: { if !$0 { model.lastError = nil } })
+    }
+}
+
+/// A placeholder album row shown while the list loads (#764): same layout as
+/// an `albumOption` row, with a left-to-right shimmer unless Reduce Motion
+/// is on.
+private struct AlbumSkeletonRow: View {
+    let titleWidth: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shimmering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            bar(height: 17, widthFraction: titleWidth)
+                .frame(height: 20.5, alignment: .center)
+            bar(height: 12, widthFraction: 0.18)
+                .frame(height: 16, alignment: .center)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { shimmering = true }
+        }
+    }
+
+    private func bar(height: CGFloat, widthFraction: CGFloat) -> some View {
+        GeometryReader { proxy in
+            RoundedRectangle(cornerRadius: 4)
+                .fill(CameraTheme.fill)
+                .overlay(shimmer)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .frame(width: proxy.size.width * widthFraction, height: height)
+        }
+        .frame(height: height)
+    }
+
+    @ViewBuilder private var shimmer: some View {
+        if !reduceMotion {
+            GeometryReader { proxy in
+                LinearGradient(colors: [.clear, Color.white.opacity(0.55), .clear],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: proxy.size.width * 0.4)
+                    .offset(x: shimmering ? proxy.size.width : -proxy.size.width * 0.4)
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
