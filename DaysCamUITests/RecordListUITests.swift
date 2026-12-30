@@ -76,6 +76,23 @@ final class RecordListUITests: XCTestCase {
         shot("record-list-full")
     }
 
+    /// #782-2: at the largest text size the rows grow.
+    func testLargestTextGrowsTheRows() {
+        launch(extra: ["-UITestRecordPhotos", "5", "-UITestBindAlbum"])
+        let row = element("recordRow")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let normal = row.frame.height
+        app.terminate()
+
+        launch(extra: ["-UITestRecordPhotos", "5", "-UITestBindAlbum",
+                       "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let large = element("recordRow")
+        XCTAssertTrue(large.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(large.frame.height, normal * 1.3, "#782-2 normal \(normal), largest \(large.frame.height)")
+        XCTAssertTrue(element("recordListFooter").exists, "#782-3 the footer is still there")
+        shot("record-list-largest-text")
+    }
+
     /// 5: one record cannot be deleted; with two the dialog says so.
     func testDeletionIsBlockedForTheLastRecordAndConfirmsOtherwise() {
         launch(extra: ["-UITestRecordPhotos", "0"])
