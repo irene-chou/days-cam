@@ -4,9 +4,9 @@ import SwiftUI
 ///
 /// Each photo is shown at its own aspect ratio, the plain original unless
 /// 疊字 is on (`PhotoDetailModel.pageImage`, #699, #738); swiping moves
-/// through the wall's order. The bottom bar is the wall's selection bar
-/// (#679): 疊字 marks every page, 匯出 opens the export sheet the batch export uses, with just this
-/// photo, and 刪除 asks remove-or-delete (FR-18.6).
+/// through the wall's order. The bottom bar (#774) holds 文字樣式, the wide
+/// 匯出 that opens the export sheet the batch export uses, with just this
+/// photo, and 刪除 that asks remove-or-delete (FR-18.6).
 struct PhotoDetailView: View {
     @StateObject private var model: PhotoDetailModel
     @Environment(\.dismiss) private var dismiss
@@ -90,22 +90,24 @@ struct PhotoDetailView: View {
 
     // MARK: - Bottom bar (#679)
 
-    /// 文字樣式｜匯出｜刪除, the wall's selection bar. 文字樣式 opens the record's
-    /// style page and is pressable for a photo without a date too. 匯出 is off for a photo without
-    /// a date (§6.1.3); 刪除 asks remove-or-delete, its popover pointing at it.
+    /// 文字樣式｜匯出｜刪除: 匯出 is the wide primary capsule, the other two are
+    /// icon keys at its sides (#774). 文字樣式 opens the record's style page
+    /// and is pressable for a photo without a date too. 匯出 is off for a
+    /// photo without a date (§6.1.3); 刪除 asks remove-or-delete, its popover
+    /// pointing at it.
     private var actionBar: some View {
-        SelectionActionBar {
-            SelectionActionButton(title: "文字樣式", systemImage: "text.below.photo", color: CameraTheme.ink) {
+        PrimaryActionBar {
+            BarIconButton(systemImage: "text.below.photo", label: "文字樣式", color: CameraTheme.ink) {
                 stylingPhoto = model.currentPhoto
             }
             .disabled(model.currentPhoto == nil)
             .accessibilityIdentifier("photoDetailStyleButton")
-            SelectionActionButton(title: "匯出", systemImage: "square.and.arrow.up", color: CameraTheme.ink) {
+            PrimaryCapsuleButton(title: "匯出", systemImage: "square.and.arrow.up") {
                 model.beginExport()
             }
             .disabled(!model.canStartExport)
             .accessibilityIdentifier("photoDetailExportButton")
-            SelectionActionButton(title: "刪除", systemImage: "trash", color: SelectionActionButton.destructive) {
+            BarIconButton(systemImage: "trash", label: "刪除", color: SelectionActionButton.destructive) {
                 showsRemoveOrDelete = true
             }
             .disabled(model.currentPhoto == nil)
@@ -115,6 +117,9 @@ struct PhotoDetailView: View {
                                   recordName: model.recordName,
                                   onRemove: { Task { await model.removeFromRecord() } },
                                   onDelete: { Task { await model.deletePhoto() } })
+        }
+        .overlay(alignment: .top) {
+            Rectangle().fill(CameraTheme.ink.opacity(0.08)).frame(height: 1)
         }
     }
 

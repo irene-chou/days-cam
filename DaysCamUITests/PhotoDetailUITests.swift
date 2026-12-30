@@ -84,42 +84,35 @@ final class PhotoDetailUITests: XCTestCase {
         XCTAssertFalse(element("photoDetailCaption").exists)
     }
 
-    /// #679-1: 匯出 on the left, 刪除 on the right, the wall's selection bar:
-    /// same size and place as there. No ⋯, no 文字樣式.
-    func testBottomBarMatchesTheWallSelectionBar() {
+    /// #774-2, #774-3: 文字樣式｜匯出｜刪除 left to right; 匯出 is the wide 52pt
+    /// capsule, the other two are icon keys of 44pt or more. No ⋯.
+    func testBottomBarHasWideExportBetweenIconKeys() {
         launchWall(mixedAspects: true)
-        element("wallSelectButton").tap()
-        cell(4).tap()
-        let wallExport = element("wallExportButton")
-        let wallDelete = element("wallDeleteButton")
-        XCTAssertTrue(wallExport.waitForExistence(timeout: 5))
-        XCTAssertTrue(wallExport.isEnabled)
-        let wallFrames = (wallExport.frame, wallDelete.frame)
-        Thread.sleep(forTimeInterval: 0.5)
-        shot("wall-selection-bar")
-        element("wallCancelSelectionButton").tap()
-        XCTAssertTrue(element("wallSelectButton").waitForExistence(timeout: 5))
-
         openViewer(cell: 4)
+        let style = element("photoDetailStyleButton")
         let export = element("photoDetailExportButton")
         let delete = element("photoDetailDeleteButton")
         XCTAssertTrue(export.waitForExistence(timeout: 5))
+        XCTAssertTrue(style.exists)
         XCTAssertTrue(delete.exists)
         XCTAssertTrue(export.isEnabled)
         XCTAssertTrue(delete.isEnabled)
-        XCTAssertTrue(export.label.contains("匯出"), export.label)
-        XCTAssertTrue(delete.label.contains("刪除"), delete.label)
-        XCTAssertLessThan(export.frame.midX, delete.frame.midX, "匯出 left of 刪除")
-        XCTAssertTrue(app.frame.contains(export.frame) && app.frame.contains(delete.frame))
-        // #745: three equal shares (文字樣式｜匯出｜刪除), the wall's two are wider.
-        let toggle = element("photoDetailStyleButton").frame
-        XCTAssertEqual(export.frame.width, wallFrames.0.width * 2 / 3, accuracy: 1.5, "a third of the bar")
-        XCTAssertEqual(delete.frame.width, export.frame.width, accuracy: 1, "equal shares")
-        XCTAssertEqual(toggle.width, export.frame.width, accuracy: 1, "equal shares")
-        for (viewer, wall) in [(export.frame, wallFrames.0), (delete.frame, wallFrames.1)] {
-            XCTAssertEqual(viewer.height, wall.height, accuracy: 1, "same height as the wall's")
-            XCTAssertEqual(viewer.maxY, wall.maxY, accuracy: 1, "same place as the wall's")
+        XCTAssertTrue(style.label.contains("文字樣式"), "#774-3 \(style.label)")
+        XCTAssertTrue(export.label.contains("匯出"), "#774-3 \(export.label)")
+        XCTAssertTrue(delete.label.contains("刪除"), "#774-3 \(delete.label)")
+        XCTAssertTrue(style.frame.maxX <= export.frame.minX + 1 && export.frame.maxX <= delete.frame.minX + 1,
+                      "#774-2 style \(style.frame) export \(export.frame) delete \(delete.frame)")
+        for frame in [style.frame, export.frame, delete.frame] {
+            XCTAssertTrue(app.frame.contains(frame), "#774-2 on screen \(frame)")
         }
+        XCTAssertEqual(export.frame.height, 52, accuracy: 1, "#774-2 the capsule's height")
+        XCTAssertGreaterThan(export.frame.width, app.frame.width / 2, "#774-2 the wide primary action")
+        for frame in [style.frame, delete.frame] {
+            XCTAssertGreaterThanOrEqual(frame.width, 44, "#774-2 icon key \(frame)")
+            XCTAssertGreaterThanOrEqual(frame.height, 44, "#774-2 icon key \(frame)")
+        }
+        XCTAssertEqual(style.frame.midY, export.frame.midY, accuracy: 1, "one row")
+        XCTAssertEqual(delete.frame.midY, export.frame.midY, accuracy: 1, "one row")
         XCTAssertFalse(element("photoDetailMoreButton").exists, "no ⋯")
                 XCTAssertFalse(element("exportButton").exists)
         shot("photo-detail-buttons")
@@ -260,8 +253,8 @@ final class PhotoDetailUITests: XCTestCase {
         shot("photo-detail-landscape")
     }
 
-    /// #745-1: the bar reads 文字樣式｜匯出｜刪除 left to right, equal widths,
-    /// the title uncut, and the page shows the overlay with no switch.
+    /// #745-1: the bar reads 文字樣式｜匯出｜刪除 left to right (#774: 匯出 wide,
+    /// the other two icon keys), and the page shows the overlay with no switch.
     func testStyleButtonSitsFirst() {
         launchWall()
         openViewer(cell: 4)
