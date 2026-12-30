@@ -40,8 +40,8 @@ final class RecordListUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["相簿"].waitForExistence(timeout: 5))
     }
 
-    private func shot(_ name: String) {
-        let screenshot = app.screenshot()
+    private func shot(_ name: String, screenshot: XCUIScreenshot? = nil) {
+        let screenshot = screenshot ?? app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -193,62 +193,48 @@ final class RecordListUITests: XCTestCase {
             .map { $0.label.components(separatedBy: "，").first ?? $0.label }
     }
 
-    private func chooseSort(_ title: String) {
-        app.buttons["recordSortButton"].tap()
-        let option = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 5), "menu option \(title)")
-        option.tap()
-    }
-
-    /// 6 and 7: 名稱 reorders the list; 自訂 shows handles, a drag reorders,
-    /// and the order and the choice survive a relaunch.
-    func testSortByNameThenCustomDragPersists() {
+    /// Press and hold a row, drag it down: the order changes, the camera-free
+    /// list keeps it after a relaunch, and there is no sort button.
+    func testLongPressDragReordersAndPersists() {
         launch(extra: ["-UITestRecordPhotos", "0", "-UITestSecondRecord", "Alpha", "-UITestRecordCount", "3"])
-        XCTAssertTrue(app.buttons["recordSortButton"].waitForExistence(timeout: 10))
-        XCTAssertEqual(Set(rowNames()), ["Alpha", "Alpha 3", "我的相簿"])
-        app.buttons["recordSortButton"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '起始日'")).firstMatch
-            .waitForExistence(timeout: 5))
-        shot("record-sort-menu")
-        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '名稱'")).firstMatch.tap()
-        let byName = rowNames()
-        XCTAssertEqual(byName.filter { $0.hasPrefix("Alpha") }, ["Alpha", "Alpha 3"], "6 name order")
-        XCTAssertFalse(element("recordSortHandle").exists, "no handles outside 自訂")
+        XCTAssertTrue(element("recordRow").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["recordSortButton"].exists, "no sort button")
+        let before = rowNames()
+        XCTAssertEqual(Set(before), ["Alpha", "Alpha 3", "我的相簿"])
 
-        chooseSort("自訂")
-        XCTAssertTrue(element("recordSortHandle").waitForExistence(timeout: 5), "6 handles in 自訂")
-        XCTAssertEqual(rowNames(), byName, "switching does not jump")
-        shot("record-sort-custom")
-
-        let handles = app.descendants(matching: .any).matching(identifier: "recordSortHandle")
         let rows = app.descendants(matching: .any).matching(identifier: "recordRow")
+        let source = rows.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let target = rows.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
-        handles.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.3, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
-        let dragged = Array(byName.dropFirst()) + [byName[0]]
-        XCTAssertEqual(rowNames(), dragged, "6 dragged to the end")
+        source.press(forDuration: 1.0, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
+        let dragged = Array(before.dropFirst()) + [before[0]]
+        XCTAssertEqual(rowNames(), dragged, "dragged to the end")
 
         app.terminate()
         app = XCUIApplication()
-        app.launchArguments += ["-UITestSkipOnboarding", "-UITestFreshProfiles", profilesName, "-UITestKeepSortOrder"]
+        app.launchArguments += ["-UITestSkipOnboarding", "-UITestFreshProfiles", profilesName]
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
         app.launch()
-        XCTAssertTrue(app.buttons["recordSortButton"].waitForExistence(timeout: 10))
-        XCTAssertEqual(rowNames(), dragged, "6 order kept after relaunch")
-        XCTAssertTrue(element("recordSortHandle").exists, "6 still 自訂")
+        XCTAssertTrue(element("recordRow").waitForExistence(timeout: 10))
+        XCTAssertEqual(rowNames(), dragged, "order kept after relaunch")
     }
 
-    /// No record: the sort button is there but off.
-    func testSortButtonIsDisabledWithoutRecords() {
-        app = XCUIApplication()
-        // No -UITestSkipOnboarding: that keeps the old seeded 我的相簿.
-        app.launchArguments += ["-UITestFreshProfiles", UUID().uuidString, "-UITestRecordPhotos", "0"]
-        app.launch()
-        let button = app.buttons["recordSortButton"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
-        XCTAssertTrue(element("recordListEmptyState").waitForExistence(timeout: 5), "no record yet")
-        button.tap()
-        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '起始日'")).firstMatch
-            .waitForExistence(timeout: 2), "the menu does not open with no record")
+    /// B′: a row lifted mid-drag.
+    func testDraggingRowShot() {
+        launch(extra: ["-UITestRecordPhotos", "0", "-UITestSecondRecord", "Alpha", "-UITestRecordCount", "3"])
+        XCTAssertTrue(element("recordRow").waitForExistence(timeout: 10))
+        let rows = app.descendants(matching: .any).matching(identifier: "recordRow")
+        let source = rows.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let target = rows.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // The press call blocks until the finger is lifted, so the picture is
+        // taken from another queue while it is still held.
+        let held = expectation(description: "screenshot while held")
+        var duringDrag: XCUIScreenshot?
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3.0) {
+            duringDrag = XCUIScreen.main.screenshot()
+            held.fulfill()
+        }
+        source.press(forDuration: 1.0, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 4.0)
+        wait(for: [held], timeout: 10)
+        shot("record-drag", screenshot: duringDrag)
     }
 }
