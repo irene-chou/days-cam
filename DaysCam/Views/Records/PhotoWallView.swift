@@ -25,6 +25,8 @@ struct PhotoWallView: View {
     @State private var slide = WallSlideTracker()
     /// A slide selection holds the finger; the wall stops scrolling under it.
     @State private var isSliding = false
+    /// Height the comparison card takes from the top of the wall (#793).
+    @State private var comparisonInset: CGFloat = 0
 
     static let columnSpacing: CGFloat = 2
     static let columnCount = 3
@@ -279,7 +281,11 @@ struct PhotoWallView: View {
                     }
                     .padding(.horizontal, Self.columnSpacing)
                     .padding(.bottom, 8)
-                    .frame(minHeight: proxy.size.height, alignment: .top)
+                    // Fills what the card leaves, no more: a wall taller than
+                    // that scrolls under the card's slot, where a tap meant
+                    // for the hidden card ticks a photo (#793).
+                    .frame(minHeight: max(0, proxy.size.height - (showsComparisonSlot ? comparisonInset : 0)),
+                           alignment: .top)
                     .gesture(WallSlideGesture(isEnabled: model.isSelecting, space: .named(Self.viewportSpace),
                                               canBegin: { [slide, model] point in
                                                   slide.index(at: point, in: model.photoIDs, tolerance: side) != nil
@@ -293,9 +299,10 @@ struct PhotoWallView: View {
                 // While selecting it is hidden but keeps its slot: a changing
                 // inset would move the wall away from where it was (#725).
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if model.content == .photos, let comparison = model.comparison {
+                    if showsComparisonSlot, let comparison = model.comparison {
                         comparisonBanner(comparison)
                             .background(CameraTheme.background)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { comparisonInset = $0 }
                             .opacity(model.showsComparison ? 1 : 0)
                             .allowsHitTesting(model.showsComparison)
                     }
@@ -315,6 +322,11 @@ struct PhotoWallView: View {
     }
 
     private static let viewportSpace = "photoWallViewport"
+
+    /// The card's slot is in the top inset, shown or hidden by selection.
+    private var showsComparisonSlot: Bool {
+        model.content == .photos && model.comparison != nil
+    }
 
     // MARK: - Slide selection (FR-17.12)
 

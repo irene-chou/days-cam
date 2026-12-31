@@ -347,7 +347,11 @@ final class PhotoWallUITests: XCTestCase {
         // A hidden element can still be queried by XCUITest, so check
         // behavior: while selecting, a tap where the card was opens nothing.
         let cardCenter = comparisonOpen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let firstCellTop = cell(0).frame.minY
         enterSelection()
+        // The hidden card keeps its slot: the wall must not slide under it,
+        // where the tap below would tick a photo (#793).
+        XCTAssertEqual(cell(0).frame.minY, firstCellTop, accuracy: 1, "2 the wall stays put while selecting")
         cardCenter.tap()
         XCTAssertFalse(element("comparisonSheet").waitForExistence(timeout: 2), "2 hidden while selecting")
         waitForTitle(containing: "選取照片")
