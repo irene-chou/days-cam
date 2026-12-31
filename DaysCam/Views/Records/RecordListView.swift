@@ -45,12 +45,6 @@ struct RecordListView: View {
                     } label: {
                         Image(systemName: "plus")
                             .frame(width: 34, height: 34)
-                            .background {
-                                // A soft glow on 「＋」 while there is no record (#763).
-                                if model.rows.isEmpty {
-                                    Circle().fill(CameraTheme.accent.opacity(0.45))
-                                }
-                            }
                     }
                     .accessibilityLabel("新增相簿")
                     .accessibilityIdentifier("addRecordButton")
@@ -69,9 +63,6 @@ struct RecordListView: View {
                     RecordEditorView(model: model, profileID: id)
                 }
             }
-        }
-        .overlay(alignment: .topTrailing) {
-            if model.rows.isEmpty && model.path.isEmpty { firstRecordTip }
         }
         .tint(CameraTheme.active)
         // Text follows the system size up to here, as the rules form does (#782).
@@ -127,61 +118,39 @@ struct RecordListView: View {
 
     // MARK: - Pieces
 
-    /// No record yet: a short line in the middle, the bubble points at 「＋」 (#763).
+    /// No record yet: two lines in the middle and the primary button that
+    /// creates the first record, the same action as 「＋」 (#786).
     private var emptyState: some View {
-        VStack(spacing: 6) {
-            Text("還沒有相簿")
-                .scaledSystemFont(size: 17, weight: .semibold, relativeTo: .headline)
-                .foregroundColor(CameraTheme.ink)
-            Text("按右上角「＋」建立")
-                .scaledSystemFont(size: 13, relativeTo: .footnote)
-                .foregroundColor(CameraTheme.inkSecondary)
+        VStack(spacing: 14) {
+            VStack(spacing: 6) {
+                Text("還沒有相簿")
+                    .scaledSystemFont(size: 17, weight: .semibold, relativeTo: .headline)
+                    .foregroundColor(CameraTheme.ink)
+                Text("每本相簿從你選的那一天開始算天數")
+                    .scaledSystemFont(size: 13, relativeTo: .footnote)
+                    .foregroundColor(CameraTheme.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button {
+                model.addRecord()
+            } label: {
+                Text("建立第一本相簿")
+                    .scaledSystemFont(size: 17, weight: .heavy, relativeTo: .headline)
+                    .foregroundColor(CameraTheme.inkOnAccent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 28)
+                    .frame(minHeight: PrimaryCapsuleButton.height)
+                    .background(Capsule().fill(CameraTheme.accent))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("createFirstRecordButton")
         }
         .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recordListEmptyState")
-    }
-
-    /// The bubble under 「＋」. A custom overlay rather than a system popover,
-    /// which would cover the button it points at. Tapping it is tapping 「＋」.
-    private var firstRecordTip: some View {
-        Button {
-            model.addRecord()
-        } label: {
-            VStack(alignment: .trailing, spacing: 0) {
-                BubbleArrow()
-                    .fill(CameraTheme.popoverBackground)
-                    .frame(width: 18, height: 9)
-                    .padding(.trailing, 20)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("先建立第一本相簿")
-                        .scaledSystemFont(size: 15, weight: .semibold, relativeTo: .subheadline)
-                        .foregroundColor(CameraTheme.ink)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("按右上角「＋」，選要從哪一天開始算。")
-                        .scaledSystemFont(size: 13, relativeTo: .footnote)
-                        .foregroundColor(CameraTheme.inkSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .frame(width: 240, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(CameraTheme.popoverBackground)
-                )
-            }
-            .shadow(color: CameraTheme.popoverShadow, radius: 12, x: 0, y: 8)
-        }
-        .buttonStyle(.plain)
-        .padding(.trailing, 12)
-        .padding(.top, 50)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("firstRecordTip")
     }
 
     private var list: some View {
@@ -275,15 +244,3 @@ struct RecordListView: View {
     }
 }
 
-
-/// The upward triangle of the first-record bubble.
-private struct BubbleArrow: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.closeSubpath()
-        return path
-    }
-}
