@@ -107,8 +107,7 @@ struct ExportView: View {
     private var dismissArea: some View {
         Color.clear
             .contentShape(Rectangle())
-            .onTapGesture { dismiss() }
-            .gesture(StylePageDismissDrag.gesture { dismiss() })
+            .gesture(StylePageDismissDrag.tapOrDragGesture { dismiss() })
             .ignoresSafeArea(edges: [.top, .horizontal])
             // Not for VoiceOver (it has 收起 and the escape action); UI tests
             // still find it by identifier.

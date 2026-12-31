@@ -14,10 +14,29 @@ enum StylePageDismissDrag {
         translation.height >= minimumDownwardTravel && translation.height > abs(translation.width)
     }
 
+    /// A touch that ends within this far (pt) of where it began is a tap.
+    static let tapSlop: CGFloat = 10
+
+    /// Whether a touch that ended with `translation` was a tap.
+    static func isTap(translation: CGSize) -> Bool {
+        abs(translation.width) < tapSlop && abs(translation.height) < tapSlop
+    }
+
     /// The gesture itself; `onClose` runs once, when a closing drag ends.
     static func gesture(onClose: @escaping () -> Void) -> some Gesture {
-        DragGesture(minimumDistance: 10).onEnded { value in
+        DragGesture(minimumDistance: tapSlop).onEnded { value in
             if closes(translation: value.translation) {
+                onClose()
+            }
+        }
+    }
+
+    /// The blank space's gesture: a tap closes too. One gesture decides both
+    /// when the touch ends, so a short drag is neither (a tap gesture beside
+    /// the drag still fired after 40pt of travel).
+    static func tapOrDragGesture(onClose: @escaping () -> Void) -> some Gesture {
+        DragGesture(minimumDistance: 0).onEnded { value in
+            if isTap(translation: value.translation) || closes(translation: value.translation) {
                 onClose()
             }
         }
