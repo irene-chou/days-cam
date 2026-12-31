@@ -707,6 +707,9 @@ final class AlbumPickerModel: ObservableObject {
     @Published private(set) var albums: [AlbumSummary] = []
     /// `true` until the first album list has been read (#764).
     @Published private(set) var isLoading = true
+    /// "建立新相簿" is creating the album: its row shows a spinner and is
+    /// off until that ends (#805).
+    @Published private(set) var isCreatingAlbum = false
     @Published var lastError: Error?
 
     private let store: ProfileStore
@@ -771,6 +774,9 @@ final class AlbumPickerModel: ObservableObject {
     /// left alone (FR-21.5).
     func select(albumIdentifier: String?) async {
         if albumIdentifier == nil, library.authorizationStatus() == .authorized, !isDraft() {
+            guard !isCreatingAlbum else { return }
+            isCreatingAlbum = true
+            defer { isCreatingAlbum = false }
             do {
                 try await createAlbum()
                 albums = await library.loadUserAlbums()

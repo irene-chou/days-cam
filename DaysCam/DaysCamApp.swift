@@ -56,7 +56,9 @@ struct DaysCamApp: App {
     /// `-UITestUndatedPhotos <k>` takes the date off the oldest `k` (#650).
     /// `-UITestFallbackPhotos <k>` keeps the newest `k` out of the album and
     /// on the last used record's `fallbackAssetIDs`, as if taken under
-    /// limited access (#680).
+    /// limited access (#680). `-UITestAddPhotosPick <n>` adds `n` photos
+    /// outside the album for 加入照片 to pick, and `-UITestAddPhotosDelay
+    /// <seconds>` holds that add open (#805).
     private static func makeRecordAlbumLibrary(for profileStore: ProfileStore) -> any RecordAlbumLibrary {
         #if DEBUG
         if let fake = FakeRecordAlbumLibrary.forUITests() {
@@ -75,6 +77,13 @@ struct DaysCamApp: App {
                                                      assetIDs: assets.map(\.id).filter { !fallbackIDs.contains($0) })
             let library = FakeRecordAlbumLibrary(status: fake.status, assets: assets, albums: [album])
             library.albumListDelay = fake.albumListDelay
+            for id in UITestAddPhotos.pickedIDs() ?? [] {
+                library.addAsset(FakeRecordAlbumLibrary.Asset(id: id, creationDate: DayCountCalculator().now()))
+            }
+            let addDelay = UITestAddPhotos.delay()
+            if addDelay > 0 {
+                library.onAddAssets = { try? await Task.sleep(nanoseconds: UInt64(addDelay * 1_000_000_000)) }
+            }
             if arguments.contains("-UITestBindAlbum") || arguments.contains("-UITestOpenExport") {
                 for var profile in profileStore.profiles {
                     profile.albumIdentifier = album.id

@@ -1,4 +1,4 @@
-# 開發約定：檔案所有權、驗收分級、易誤判處
+# 開發約定：檔案所有權、驗收分級、等待中的提示、易誤判處
 
 任務卡改用 GitHub issue；原本 `TASKS*.md` 中仍有效的共用規則整理於此。卡片歷史以 issue／PR 與 git 歷史為準。
 
@@ -12,7 +12,7 @@
 
 **共用測試情境**（卡片另寫除外）：`DAYSCAM_FAKE_TODAY=2026-01-10`（`#if DEBUG` 時間覆寫），設定檔「小寶」起始日 2026-01-01、`dayOne`、只顯示天數 → 疊字 `第 10 天`。
 
-**2.0 UI 測試 launch argument**（由對應卡實作，合併後補實際行為）：`-UITestRecordPhotos <n>`（假圖庫帶 n 張照片，`creationDate` 從 `DAYSCAM_FAKE_TODAY` 往回每天一張，#616）、`-UITestOpenFirstRecord`（啟動直接進第一本相簿的照片牆，#618）、`-UITestOpenExport`（啟動直接進匯出頁，#620）。
+**2.0 UI 測試 launch argument**（由對應卡實作，合併後補實際行為）：`-UITestRecordPhotos <n>`（假圖庫帶 n 張照片，`creationDate` 從 `DAYSCAM_FAKE_TODAY` 往回每天一張，#616）、`-UITestOpenFirstRecord`（啟動直接進第一本相簿的照片牆，#618）、`-UITestOpenExport`（啟動直接進匯出頁，#620）。 `-UITestAddPhotosPick <n>`（假圖庫多放 n 張不在相簿裡的照片，「加入照片」不開系統選照片畫面、直接選這 n 張）與 `-UITestAddPhotosDelay <秒>`（加入時等這麼久，用來看處理中膠囊，#805）。
 
 **設計稿是視覺依據，PRD 是規格依據**，兩者衝突時照 PRD。驗收指令寫法見 [WORKFLOW 驗收指令規則](WORKFLOW.md#驗收指令規則)。
 
@@ -31,6 +31,17 @@
 
 - **單元測試**：`DaysCamTests/Unit/<來源檔名>Tests.swift` 歸該來源檔的擁有者，隨實作一起寫。
 - **`project.yml` 只有 Lead 能改。** `sources` 是資料夾 glob，新增 `.swift` 檔不需要動它。
+
+## 等待中的提示（UI）
+
+使用者做了動作、App 要等非同步工作（原生相簿讀寫、匯出、權限、下載）才有結果時（#805，2027-01-01 人類要求）：
+
+1. **按下後 0.1 秒內畫面要有提示**，工作結束（成功或失敗）提示才消失。忙碌狀態放在 view model 的 `@Published`，在第一個 `await` 之前設定、用 `defer` 清掉，失敗與逾時才不會留著。
+2. **觸發的按鈕還在畫面上**：按鈕換成 `ProgressView` 並停用。現成寫法：照片牆「加進相簿」（`isSyncingAlbum`）、`ExportPrimaryButton(isBusy:)`、`SelectionActionButton(isBusy:)`、`BarIconButton(isBusy:)`、「建立新相簿」列（`AlbumPickerModel.isCreatingAlbum`）。動作中間夾著對話框（移除／刪除）時，轉圈放在開對話框的那顆按鈕上。
+3. **觸發的畫面已經關掉**（例如系統選照片的畫面）：在原本 toast 的位置顯示處理中膠囊 `BusyToastView`（`ToastView.swift`，和 `ToastView` 同外觀、文字左邊多一個轉圈），不自動消失，由狀態控制；出現時對 VoiceOver 朗讀文字一次。現成寫法：加入照片（`PhotoWallModel.addingPhotoCount`，identifier `busyToast`）。
+4. **等待中要擋住會重複觸發同一件事的按鈕**（view 停用，view model 也要擋第二次呼叫）；失敗時提示消失並照原本的方式報錯。
+5. **測試**：view model 用會暫停的假圖庫（`AlbumCreationLatch`、`FakeRecordAlbumLibrary.onAddAssets`／`onCreateAlbum`、`GatedAlbumLibrary`）驗證「進行中有狀態、成功／失敗／逾時後清掉」；UI 測試用 launch argument 讓工作慢下來，不在產品路徑加 `sleep`。
+6. 同步在主執行緒做完的工作（寫設定檔、讀相簿清單）畫面來不及更新，加提示沒有用；慢到有感時要另開卡把工作移出主執行緒。
 
 ## 易誤判處（不要報成回歸）
 
@@ -66,3 +77,4 @@
     - **文字樣式頁只有左上「收起」一顆關閉鍵**（#787／PR #799）：左上是 `chevron.down`「收起」（`exportCloseButton`），面板標題列右邊沒有打勾，圖層詳情頁也一樣；`xmark`「取消」（`exportCancelButton`）與 `checkmark`「完成」（`stylePanelDoneButton`）已移除，不是漏畫。改動一改就存，「收起」不還原；圖示向下不向左是人類確認過的（PRD-2.0 FR-19.1）。
     - **相簿列表沒有排序鈕，長按拖曳排序**（#767 → PR #770，取代 #768 的排序選單）：順序就是 `profiles` 陣列順序，沒有把手；相機切換選單同順序，非「最近更新」順序不是 bug。
 21. **檢視頁「匯出」、照片牆「拍照」是大膠囊，檢視頁底列和照片牆選取列長得不一樣**（2026-12-31 人類裁定，#774）：兩顆主按鈕高 52pt、撐滿整列（`PrimaryActionBar.swift`）；檢視頁「文字樣式」移到導覽列右上角（只有圖示，18 說的「右上沒有 ⋯」仍成立），底部「刪除」是右側沒有文字的 44pt 圖示鍵。照片牆選取列仍是 `SelectionActionBar` 的等寬圖示鍵，兩者不再同高同位置，不是漏改；identifier 全部沿用。
+22. **等待中的提示是刻意的**（#805）：加入照片等待中，照片牆在 toast 的位置出現處理中膠囊「正在加入 N 張照片…」（`busyToast`），「加入照片」（`addPhotosButton`）停用，成功後不另外跳「已加入」；選取列與檢視頁的「刪除」在移除／刪除進行中（含系統確認框還開著時）換成轉圈並停用，「匯出」一併停用；「照片」App 相簿頁的「建立新相簿」列建立中換成轉圈並停用。這些停用與轉圈不是回歸，規則見[等待中的提示](#等待中的提示ui)。

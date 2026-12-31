@@ -69,6 +69,40 @@ struct ToastView: View {
     }
 }
 
+/// The "still working" capsule (#805): `ToastView`'s capsule with a spinner
+/// before the text, shown where the toast shows while the screen that started
+/// the work is already gone (the system photo picker after 加入照片).
+///
+/// Pure presentation like `ToastView`: it never hides itself, the owning view
+/// model shows it when the work starts and removes it when the work ends, and
+/// speaks `message` to VoiceOver once at the start. Never takes touches.
+struct BusyToastView: View {
+    /// What is being waited for, e.g. "正在加入 3 張照片…".
+    let message: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            // Small, so the capsule is as tall as a `ToastView`.
+            ProgressView()
+                .controlSize(.small)
+                .tint(.white)
+            Text(message)
+                .font(.system(size: 13, weight: .bold).monospacedDigit())
+                .foregroundColor(.white)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(
+            Capsule(style: .continuous)
+                .fill(CameraTheme.toastBackground)
+        )
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(message)
+    }
+}
+
 #Preview("Text only") {
     ZStack(alignment: .bottomLeading) {
         Color.gray.opacity(0.2)
@@ -100,5 +134,16 @@ enum ToastTiming {
     static func duration(_ normal: TimeInterval,
                          arguments: [String] = ProcessInfo.processInfo.arguments) -> TimeInterval {
         arguments.contains("-UITestLongToast") ? uiTestDuration : normal
+    }
+}
+
+#Preview("Busy") {
+    ZStack(alignment: .bottom) {
+        Color.gray.opacity(0.2)
+        VStack(spacing: 8) {
+            ToastView(state: ToastState(message: "已從相簿移除 128 張"))
+            BusyToastView(message: "正在加入 128 張照片…")
+        }
+        .padding()
     }
 }

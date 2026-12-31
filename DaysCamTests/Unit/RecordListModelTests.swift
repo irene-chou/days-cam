@@ -405,6 +405,45 @@ final class RecordListModelTests: XCTestCase {
         XCTAssertEqual(picker.options.count, 2, "764-2 the new album is listed")
     }
 
+    /// #805-7: while "建立新相簿" waits for the album, the picker is
+    /// creating and a second tap makes no second album; the end clears it.
+    func test_805_7_pickerIsCreatingUntilTheAlbumIsMade() async throws {
+        let store = makeStore()
+        let record = try addRecord("小寶", to: store)
+        let library = FakeRecordAlbumLibrary(status: .authorized)
+        let latch = AlbumCreationLatch()
+        library.onCreateAlbum = { await latch.hold() }
+        let picker = makeModel(store: store, library: library).albumPickerModel(for: record.id)
+        await picker.load()
+        XCTAssertFalse(picker.isCreatingAlbum)
+
+        let creating = Task { await picker.select(albumIdentifier: nil) }
+        try await latch.waitUntilHolding()
+        XCTAssertTrue(picker.isCreatingAlbum, "7")
+        await picker.select(albumIdentifier: nil)
+        XCTAssertEqual(library.createdAlbumTitles, ["小寶"], "7 one creation")
+
+        latch.release()
+        await creating.value
+        XCTAssertFalse(picker.isCreatingAlbum, "7")
+        XCTAssertNotNil(store.profiles.first { $0.id == record.id }?.albumIdentifier, "7")
+        XCTAssertEqual(picker.options.count, 2, "7 the new album is listed")
+    }
+
+    /// #805-7: a failed creation clears it too.
+    func test_805_7_failedCreationClearsCreating() async throws {
+        let store = makeStore()
+        let record = try addRecord("小寶", to: store)
+        let library = FakeRecordAlbumLibrary(status: .authorized)
+        library.createAlbumFailure = .failed("boom")
+        let picker = makeModel(store: store, library: library).albumPickerModel(for: record.id)
+
+        await picker.select(albumIdentifier: nil)
+
+        XCTAssertFalse(picker.isCreatingAlbum, "7")
+        XCTAssertEqual(picker.lastError as? RecordAlbumError, .failed("boom"), "7")
+    }
+
     /// #651-7: a failed "建立新相簿" keeps the binding and reports it.
     func testPickerCreateFailureKeepsTheBindingAndReports() async throws {
         let store = makeStore()

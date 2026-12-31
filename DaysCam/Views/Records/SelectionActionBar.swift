@@ -18,7 +18,8 @@ struct SelectionActionBar<Content: View>: View {
 }
 
 /// One action of a `SelectionActionBar`: a 19pt symbol over an 11.5pt bold
-/// title, dimmed while pressed or disabled.
+/// title, dimmed while pressed or disabled. With `isBusy` a spinner takes the
+/// symbol's place: the action is running (#805); the caller disables it.
 struct SelectionActionButton: View {
     /// 刪除: `#C83A25`, D8's #D2422C darkened to reach 4.5:1 on `background` (#777).
     static let destructive = Color(red: 0xC8 / 255, green: 0x3A / 255, blue: 0x25 / 255)
@@ -26,6 +27,7 @@ struct SelectionActionButton: View {
     let title: String
     let systemImage: String
     let color: Color
+    var isBusy = false
     let action: () -> Void
 
     var body: some View {
@@ -33,6 +35,14 @@ struct SelectionActionButton: View {
             VStack(spacing: 3) {
                 Image(systemName: systemImage)
                     .font(.system(size: 19))
+                    .opacity(isBusy ? 0 : 1)
+                    .overlay {
+                        if isBusy {
+                            ProgressView()
+                                .tint(color)
+                                .accessibilityIdentifier("selectionActionBusy")
+                        }
+                    }
                 Text(title)
                     .font(.system(size: 11.5, weight: .bold))
             }

@@ -629,10 +629,12 @@ struct PhotoWallView: View {
             }
             .disabled(!model.canExportSelection)
             .accessibilityIdentifier("wallExportButton")
-            SelectionActionButton(title: "刪除", systemImage: "trash", color: SelectionActionButton.destructive) {
+            // A spinner while the ticked photos are being removed or deleted (#805).
+            SelectionActionButton(title: "刪除", systemImage: "trash", color: SelectionActionButton.destructive,
+                                  isBusy: model.isRemovingSelection) {
                 showsRemoveOrDelete = true
             }
-            .disabled(model.selectedIDs.isEmpty)
+            .disabled(!model.canRemoveSelection)
             .accessibilityIdentifier("wallDeleteButton")
             // Anchored to 刪除 itself so the popover's arrow points at it.
             .removeOrDeleteDialog(isPresented: $showsRemoveOrDelete,
@@ -645,9 +647,16 @@ struct PhotoWallView: View {
         }
     }
 
+    /// The busy capsule while 加入照片 runs (#805), else the toast, in the
+    /// same place.
     @ViewBuilder
     private var toastOverlay: some View {
-        if let toastState = model.toastState {
+        if let text = model.addingPhotosText {
+            BusyToastView(message: text)
+                .padding(.bottom, 90)
+                .transition(.opacity)
+                .accessibilityIdentifier("busyToast")
+        } else if let toastState = model.toastState {
             ToastView(state: toastState)
                 .padding(.bottom, 90)
                 .transition(.opacity)
@@ -663,8 +672,18 @@ struct PhotoWallView: View {
     private var bottomBar: some View {
         PrimaryActionBar {
             BarIconButton(systemImage: "photo.badge.plus", label: "加入照片", color: CameraTheme.ink) {
-                if model.beginAddingPhotos() { showsPicker = true }
+                guard model.beginAddingPhotos() else { return }
+                #if DEBUG
+                // UI tests: the picked photos come from the launch arguments.
+                if let ids = UITestAddPhotos.pickedIDs() {
+                    Task { await model.addPhotos(ids: ids) }
+                    return
+                }
+                #endif
+                showsPicker = true
             }
+            // Off while an add runs, so it cannot be started twice (#805).
+            .disabled(!model.canAddPhotos)
             .accessibilityIdentifier("addPhotosButton")
             PrimaryCapsuleButton(title: "拍照", systemImage: "camera") {
                 // Hidden under the camera: re-reading the album on each save

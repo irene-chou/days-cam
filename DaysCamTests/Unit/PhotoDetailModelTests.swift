@@ -240,6 +240,76 @@ final class PhotoDetailModelTests: XCTestCase {
         XCTAssertFalse(model.shouldDismiss)
     }
 
+    // MARK: Busy while removing or deleting (#805-7)
+
+    /// #805-7: while the album change waits, 刪除 is busy, 匯出 is off and a
+    /// second removal or a deletion is dropped; the end clears it.
+    func test_805_7_removingIsBusyUntilItEnds() async throws {
+        let (store, profile) = try makeStore()
+        let gated = GatedAlbumLibrary(base: library())
+        let latch = AlbumCreationLatch()
+        gated.onRemoveAssets = { await latch.hold() }
+        let model = PhotoDetailModel(profileID: profile.id, startingAt: "p3", store: store, library: gated,
+                                     calendar: calendar)
+        XCTAssertFalse(model.isRemoving)
+        XCTAssertTrue(model.canRemove)
+        XCTAssertTrue(model.canStartExport)
+
+        let removing = Task { await model.removeFromRecord() }
+        try await latch.waitUntilHolding()
+        XCTAssertTrue(model.isRemoving, "7")
+        XCTAssertFalse(model.canRemove, "7")
+        XCTAssertFalse(model.canStartExport, "7")
+        await model.removeFromRecord()
+        await model.deletePhoto()
+        XCTAssertTrue(gated.base.removeCalls.isEmpty, "7 nothing more started")
+        XCTAssertTrue(gated.base.deleteCalls.isEmpty, "7")
+
+        latch.release()
+        await removing.value
+        XCTAssertFalse(model.isRemoving, "7")
+        XCTAssertTrue(model.canRemove, "7")
+        XCTAssertEqual(gated.base.removeCalls, [["p3"]], "7 one removal")
+        XCTAssertEqual(model.selectedID, "p4", "7")
+    }
+
+    /// #805-7: a failed removal and a cancelled deletion both clear it.
+    func test_805_7_failureAndCancelClearBusy() async throws {
+        let (store, profile) = try makeStore()
+        let lib = library()
+        lib.failure = .failed("壞了")
+        lib.confirmsDeletion = false
+        let model = makeModel(store: store, profile: profile, library: lib, startingAt: "p3")
+
+        await model.removeFromRecord()
+        XCTAssertFalse(model.isRemoving, "7")
+        XCTAssertEqual(model.errorMessage, "壞了", "7")
+
+        await model.deletePhoto()
+        XCTAssertFalse(model.isRemoving, "7")
+        XCTAssertTrue(model.canRemove, "7")
+        XCTAssertEqual(model.photos.count, 5, "7")
+    }
+
+    /// #805-7: 刪除 is busy from the tap through the system confirmation.
+    func test_805_7_deletingIsBusyUntilItEnds() async throws {
+        let (store, profile) = try makeStore()
+        let gated = GatedAlbumLibrary(base: library())
+        let latch = AlbumCreationLatch()
+        gated.onDeleteAssets = { await latch.hold() }
+        let model = PhotoDetailModel(profileID: profile.id, startingAt: "p3", store: store, library: gated,
+                                     calendar: calendar)
+
+        let deleting = Task { await model.deletePhoto() }
+        try await latch.waitUntilHolding()
+        XCTAssertTrue(model.isRemoving, "7")
+        XCTAssertFalse(model.canRemove, "7")
+        latch.release()
+        await deleting.value
+        XCTAssertFalse(model.isRemoving, "7")
+        XCTAssertEqual(model.photos.count, 4, "7")
+    }
+
     // MARK: Delete (7)
 
     /// 7: a cancelled system dialog changes nothing.
