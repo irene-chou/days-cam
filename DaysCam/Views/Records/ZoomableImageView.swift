@@ -120,6 +120,8 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
         bounces = false
         decelerationRate = .fast
         clipsToBounds = true
+        // The page's own area, for UI tests to pinch inside.
+        accessibilityIdentifier = "photoDetailZoomArea"
 
         imageView.contentMode = .scaleAspectFit
         imageView.isAccessibilityElement = true
@@ -232,7 +234,7 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
         updatePagerLock()
         let scale = PhotoZoom.clamped(zoomScale)
         imageView.accessibilityValue = PhotoZoom.isZoomed(scale)
-            ? "\(scale.formatted(.number.precision(.fractionLength(0...1)))) 倍" : nil
+            ? String(format: "%g 倍", Double((scale * 10).rounded() / 10)) : nil
         // Deferred: this may run inside a SwiftUI update.
         DispatchQueue.main.async { [weak self] in self?.onZoomSettled?(scale) }
     }

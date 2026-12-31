@@ -329,6 +329,10 @@ final class PhotoDetailUITests: XCTestCase {
                        "\(message): width \(width), 1× \(base)", file: file, line: line)
     }
 
+    /// The photo's page between the bars: a pinch on it starts and ends
+    /// inside the page, whatever the zoom.
+    private var zoomArea: XCUIElement { element("photoDetailZoomArea") }
+
     /// Drags across the page `times` times, `left` or right.
     private func dragAcross(left: Bool, times: Int = 3) {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.85 : 0.15, dy: 0.5))
@@ -349,13 +353,13 @@ final class PhotoDetailUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         XCTAssertGreaterThan(image.frame.width, fit.width * 1.2, "#788-1 larger than 1×: \(image.frame) from \(fit)")
         XCTAssertLessThanOrEqual(image.frame.width, fit.width * 4.04, "#788-1 at most 4×")
-        element("photoDetail").pinch(withScale: 6, velocity: 6)
-        element("photoDetail").pinch(withScale: 6, velocity: 6)
+        zoomArea.pinch(withScale: 6, velocity: 6)
+        zoomArea.pinch(withScale: 6, velocity: 6)
         waitForWidth(4, of: fit.width, tolerance: 0.02, "#788-1 the limit is 4×")
-        element("photoDetail").pinch(withScale: 0.1, velocity: -4)
-        element("photoDetail").pinch(withScale: 0.1, velocity: -4)
+        zoomArea.pinch(withScale: 0.25, velocity: -2)
+        zoomArea.pinch(withScale: 0.25, velocity: -2)
         waitForWidth(1, of: fit.width, tolerance: 0.02, "#788-1 never smaller than 1×")
-        element("photoDetail").pinch(withScale: 0.3, velocity: -2)
+        zoomArea.pinch(withScale: 0.3, velocity: -2)
         waitForWidth(1, of: fit.width, tolerance: 0.02, "#788-1 a pinch in at 1× springs back")
         XCTAssertEqual(image.frame.midX, fit.midX, accuracy: 1, "back where it was")
         XCTAssertEqual(image.frame.midY, fit.midY, accuracy: 1, "back where it was")
@@ -471,13 +475,27 @@ final class PhotoDetailUITests: XCTestCase {
             XCTAssertTrue(app.frame.contains(fit), "the whole photo shows at 1×")
             Thread.sleep(forTimeInterval: 1.5)
             shot("788-7-\(name)-1-fit")
-            pageCenter.doubleTap()
+            // On the overlay at the photo's bottom right, so the shot shows
+            // it enlarged.
+            image.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.92)).doubleTap()
             waitForWidth(2, of: fit.width, "\(name) 2×")
+            let page = zoomArea.frame
+            XCTAssertEqual(image.frame.maxX, page.maxX, accuracy: 1, "\(name) 2× shows the photo's right edge")
+            XCTAssertLessThanOrEqual(image.frame.maxY, page.maxY + 1, "\(name) 2× shows the photo's bottom edge")
             Thread.sleep(forTimeInterval: 1.5)
             shot("788-7-\(name)-2-doubletap")
-            element("photoDetail").pinch(withScale: 6, velocity: 6)
-            element("photoDetail").pinch(withScale: 6, velocity: 6)
+            zoomArea.pinch(withScale: 6, velocity: 6)
+            zoomArea.pinch(withScale: 6, velocity: 6)
             waitForWidth(4, of: fit.width, tolerance: 0.02, "\(name) 4×")
+            // To the bottom right corner, where the overlay is.
+            dragAcross(left: true, times: 5)
+            let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            for _ in 0..<5 { low.press(forDuration: 0.05, thenDragTo: high) }
+            Thread.sleep(forTimeInterval: 0.5)
+            XCTAssertEqual(image.frame.maxX, page.maxX, accuracy: 1, "\(name) 4× shows the photo's right edge")
+            XCTAssertEqual(image.frame.maxY, page.maxY, accuracy: 1, "\(name) 4× shows the photo's bottom edge")
+            XCTAssertTrue(title.contains(day), "still the same page: \(title)")
             Thread.sleep(forTimeInterval: 1.5)
             shot("788-7-\(name)-3-max")
             XCTAssertTrue(app.frame.contains(element("photoDetailExportButton").frame), "the bar stays")

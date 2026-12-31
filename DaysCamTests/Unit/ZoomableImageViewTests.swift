@@ -151,15 +151,21 @@ final class ZoomableImageViewTests: XCTestCase {
 
     func testZoomSettlingReportsTheScaleAndSpeaksIt() {
         let view = makeView(image: image(300, 400))
+        // The first layout reports 1× too; let it pass.
+        drainMainQueue()
         var reported: [CGFloat] = []
         view.onZoomSettled = { reported.append($0) }
         view.zoom(to: 2, center: CGPoint(x: 150, y: 200), animated: false)
         XCTAssertEqual(view.imageView.accessibilityValue, "2 倍")
         view.resetZoom(animated: false)
         XCTAssertNil(view.imageView.accessibilityValue)
-        let done = expectation(description: "reported")
+        drainMainQueue()
+        XCTAssertEqual(reported, [2, 1])
+    }
+
+    private func drainMainQueue() {
+        let done = expectation(description: "main queue drained")
         DispatchQueue.main.async { done.fulfill() }
         wait(for: [done], timeout: 2)
-        XCTAssertEqual(reported, [2, 1])
     }
 }
