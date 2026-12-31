@@ -111,6 +111,72 @@ final class PhotoWallUITests: XCTestCase {
         XCTAssertFalse(element("wallCancelSelectionButton").waitForExistence(timeout: 2), "#648-12 選取 is off")
     }
 
+    // MARK: - Busy capsule while adding photos (#805)
+
+    private func assertFullyOnScreen(_ target: XCUIElement, _ message: String,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.contains(target.frame), "\(message): \(target.frame) in \(window)", file: file, line: line)
+    }
+
+    /// #805-4: while the picked photos are being added the busy capsule
+    /// reads "正在加入 N 張照片…" and 加入照片 is off; then the capsule goes,
+    /// the photos are on the wall and 加入照片 works again.
+    func test_805_4_addingPhotosShowsTheBusyCapsule() {
+        launchWall(photos: 3, arguments: ["-UITestAddPhotosPick", "2", "-UITestAddPhotosDelay", "6"])
+        let add = app.buttons["addPhotosButton"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertEqual(dayLabels().count, 3)
+        XCTAssertTrue(add.isEnabled, "4 on before")
+        XCTAssertFalse(element("busyToast").exists, "4 no capsule before")
+
+        add.tap()
+        let busy = element("busyToast")
+        XCTAssertTrue(busy.waitForExistence(timeout: 3), "4 capsule shown")
+        XCTAssertEqual(busy.label, "正在加入 2 張照片…", "4")
+        XCTAssertFalse(add.isEnabled, "4 加入照片 off while adding")
+        XCTAssertEqual(dayLabels().count, 3, "4 not added yet")
+        assertFullyOnScreen(busy, "4")
+
+        XCTAssertTrue(busy.waitForNonExistence(timeout: 15), "4 capsule gone")
+        XCTAssertEqual(dayLabels().count, 5, "4 the two photos are on the wall")
+        XCTAssertTrue(add.isEnabled, "4 加入照片 back on")
+        XCTAssertFalse(element("wallToast").exists, "no success toast")
+    }
+
+    /// #805-5 (B′): the busy capsule over the wall with a three-digit count,
+    /// whole and on one line.
+    func test_805_5_busyCapsuleScreens() {
+        launchWall(photos: 9, arguments: ["-UITestAddPhotosPick", "128", "-UITestAddPhotosDelay", "8"])
+        let add = app.buttons["addPhotosButton"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let busy = element("busyToast")
+        XCTAssertTrue(busy.waitForExistence(timeout: 3), "5")
+        XCTAssertEqual(busy.label, "正在加入 128 張照片…", "5")
+        assertFullyOnScreen(busy, "5")
+        let text = app.staticTexts["正在加入 128 張照片…"]
+        if text.exists { XCTAssertLessThan(text.frame.height, 24, "5 one line") }
+        shot("805_5_busy-toast-adding-128")
+        XCTAssertTrue(busy.waitForNonExistence(timeout: 20), "5")
+    }
+
+    /// #805-5 (B′): the finished toast in the same place, to compare the two.
+    func test_805_5_toastForComparisonScreen() {
+        launchWall(photos: 9, arguments: ["-UITestLongToast"])
+        enterSelection()
+        cell(0).tap()
+        waitForTitle(containing: "已選 1 張")
+        element("wallDeleteButton").tap()
+        let remove = app.buttons.matching(identifier: "removeFromRecordButton").firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        let toast = element("wallToast")
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        assertFullyOnScreen(toast, "5")
+        shot("805_5_toast-for-comparison")
+    }
+
     // MARK: - Selection (#648)
 
     private func cell(_ index: Int) -> XCUIElement {

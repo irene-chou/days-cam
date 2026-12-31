@@ -102,6 +102,13 @@ final class PhotoWallModel: ObservableObject {
     @Published private(set) var albumSyncIDs: [String] = []
     /// 加進相簿 is running.
     @Published private(set) var isSyncingAlbum = false
+    /// How many picked photos 加入照片 is adding right now; `nil` when it is
+    /// not running. The picker is already gone then, so the wall shows
+    /// `addingPhotosText` in the busy capsule (#805).
+    @Published private(set) var addingPhotoCount: Int?
+    /// 從相簿移除 or 刪除 of the ticked photos is running: 刪除 in the
+    /// selection bar shows a spinner and both actions are off (#805).
+    @Published private(set) var isRemovingSelection = false
     /// The "已從相簿移除 N 張" / "已刪除 N 張" toast while it shows.
     @Published private(set) var toastState: ToastState?
     /// A slide selection in progress: where it started and what was ticked
@@ -360,8 +367,12 @@ final class PhotoWallModel: ObservableObject {
     /// Every photo on the wall is ticked: the leading button reads 取消全選.
     var isAllSelected: Bool { !photoIDs.isEmpty && selectedIDs.count == photoIDs.count }
 
-    /// 匯出 is usable: at least one ticked photo has a date (FR-17.13).
-    var canExportSelection: Bool { selectedIDs.contains { !undatedIDs.contains($0) } }
+    /// 匯出 is usable: at least one ticked photo has a date (FR-17.13), and
+    /// no removal is running.
+    var canExportSelection: Bool { !isRemovingSelection && selectedIDs.contains { !undatedIDs.contains($0) } }
+
+    /// 刪除 is usable: something is ticked and no removal is running.
+    var canRemoveSelection: Bool { !isRemovingSelection && !selectedIDs.isEmpty }
 
     /// The ticked photos in wall order.
     var orderedSelection: [String] { photoIDs.filter(selectedIDs.contains) }
@@ -530,7 +541,9 @@ final class PhotoWallModel: ObservableObject {
     /// selection stays and an error shows; on success a toast, and selection
     /// mode ends.
     func removeSelected() async {
-        guard let profile, !selectedIDs.isEmpty else { return }
+        guard let profile, !selectedIDs.isEmpty, !isRemovingSelection else { return }
+        isRemovingSelection = true
+        defer { isRemovingSelection = false }
         let ids = orderedSelection
         let removing = Set(ids)
         do {
@@ -560,7 +573,10 @@ final class PhotoWallModel: ObservableObject {
     /// changes nothing and keeps the selection.
     func deleteSelected() async {
         let ids = orderedSelection
-        guard !ids.isEmpty, await library.deleteAssets(ids) else { return }
+        guard !ids.isEmpty, !isRemovingSelection else { return }
+        isRemovingSelection = true
+        defer { isRemovingSelection = false }
+        guard await library.deleteAssets(ids) else { return }
         finish(ids, done: "已刪除", stillShown: { "有 \($0) 張照片無法刪除。" }, title: Self.deleteFailedTitle)
     }
 
@@ -629,6 +645,7 @@ final class PhotoWallModel: ObservableObject {
     /// `false`: no `PHPicker` and no album write follow (§7.3). Otherwise
     /// returns `true` for the caller to show its own picker.
     func beginAddingPhotos() -> Bool {
+        guard canAddPhotos else { return false }
         guard isLimited else { return true }
         Task { await addFromLimitedPicker() }
         return false
@@ -670,9 +687,27 @@ final class PhotoWallModel: ObservableObject {
     /// Waits in `saveCoordinator`'s queue and reads the album there, so an
     /// album still being created is used rather than duplicated (#651).
     /// A failure sets `errorMessage` and leaves the wall as it was.
+    ///
+    /// While it runs `addingPhotoCount` is `ids.count` and VoiceOver has
+    /// heard `addingPhotosText` once; it is cleared however the add ends.
+    /// Nothing picked shows nothing, and a second call while one runs is
+    /// dropped (#805).
     func addPhotos(ids: [String]) async {
+        guard !ids.isEmpty, addingPhotoCount == nil else { return }
+        addingPhotoCount = ids.count
+        defer { addingPhotoCount = nil }
+        announce(Self.addingPhotosText(count: ids.count))
         _ = await addToAlbum(ids, movingFromFallback: false)
     }
+
+    /// 加入照片 can be pressed: no add is running.
+    var canAddPhotos: Bool { addingPhotoCount == nil }
+
+    /// The busy capsule's text while 加入照片 runs; `nil` otherwise.
+    var addingPhotosText: String? { addingPhotoCount.map(Self.addingPhotosText) }
+
+    /// "正在加入 N 張照片…".
+    static func addingPhotosText(count: Int) -> String { "正在加入 \(count) 張照片…" }
 
     // MARK: - Fallback photos into the album (#680)
 

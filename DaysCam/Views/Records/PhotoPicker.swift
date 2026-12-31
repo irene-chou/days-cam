@@ -35,3 +35,25 @@ struct PhotoPicker: UIViewControllerRepresentable {
         }
     }
 }
+
+#if DEBUG
+/// Debug UI tests cannot drive the system picker: `-UITestAddPhotosPick <n>`
+/// puts `n` more photos in the in-memory library, outside every album, and
+/// 加入照片 picks them without showing the picker (#805).
+/// `-UITestAddPhotosDelay <seconds>` then holds the add open.
+enum UITestAddPhotos {
+    /// `uitest-pick-1…n`; `nil` without the argument.
+    static func pickedIDs(arguments: [String] = ProcessInfo.processInfo.arguments) -> [String]? {
+        guard let index = arguments.firstIndex(of: "-UITestAddPhotosPick"), arguments.indices.contains(index + 1),
+              let count = Int(arguments[index + 1]), count > 0 else { return nil }
+        return (1...count).map { "uitest-pick-\($0)" }
+    }
+
+    /// Seconds the add is held open; 0 without the argument.
+    static func delay(arguments: [String] = ProcessInfo.processInfo.arguments) -> TimeInterval {
+        guard let index = arguments.firstIndex(of: "-UITestAddPhotosDelay"), arguments.indices.contains(index + 1),
+              let delay = Double(arguments[index + 1]) else { return 0 }
+        return delay
+    }
+}
+#endif

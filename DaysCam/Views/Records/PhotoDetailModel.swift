@@ -28,6 +28,9 @@ final class PhotoDetailModel: ObservableObject {
     @Published private(set) var export: BatchExportModel?
     /// The "已匯出" toast while it shows.
     @Published private(set) var toastState: ToastState?
+    /// 從相簿移除 or 刪除 of the photo on screen is running: 刪除 shows a
+    /// spinner and both bar actions are off (#805).
+    @Published private(set) var isRemoving = false
     /// What VoiceOver hears, and the toast shows, after a successful export.
     static let exportedMessage = "已匯出"
     /// How long the toast stays.
@@ -159,8 +162,11 @@ final class PhotoDetailModel: ObservableObject {
     /// Whether 匯出 can be pressed for the photo on screen: no sheet already
     /// up, and only with a date.
     var canStartExport: Bool {
-        export == nil && (currentPhoto.map(canExport) ?? false)
+        export == nil && !isRemoving && (currentPhoto.map(canExport) ?? false)
     }
+
+    /// Whether 刪除 can be pressed: a photo is on screen and no removal runs.
+    var canRemove: Bool { currentPhoto != nil && !isRemoving }
 
     /// The name of the record, for the remove action's title.
     var recordName: String { profile?.name ?? "" }
@@ -246,7 +252,9 @@ final class PhotoDetailModel: ObservableObject {
     /// the album, and out of `fallbackAssetIDs` when listed there. The photo
     /// stays in the library. Then moves to the next photo, or empties.
     func removeFromRecord() async {
-        guard let profile, let photo = currentPhoto else { return }
+        guard let profile, let photo = currentPhoto, !isRemoving else { return }
+        isRemoving = true
+        defer { isRemoving = false }
         let next = neighbor(after: photo.id)
         do {
             if let albumID = profile.albumIdentifier, library.authorizationStatus() == .authorized {
@@ -273,7 +281,9 @@ final class PhotoDetailModel: ObservableObject {
     /// Deletes the photo through the system confirmation. A cancel changes
     /// nothing.
     func deletePhoto() async {
-        guard let photo = currentPhoto else { return }
+        guard let photo = currentPhoto, !isRemoving else { return }
+        isRemoving = true
+        defer { isRemoving = false }
         let next = neighbor(after: photo.id)
         guard await library.deleteAsset(photo.id) else { return }
         advance(from: photo.id, to: next, stillShown: "無法刪除這張照片。")

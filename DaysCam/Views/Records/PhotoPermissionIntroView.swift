@@ -33,7 +33,8 @@ struct PhotoPermissionIntroView: View {
                isRecommended: false)
     ]
 
-    /// The prompt is up: "繼續" is disabled so it asks only once.
+    /// The prompt is up, or the albums are being made after it: "繼續" shows
+    /// a spinner and is disabled, so it asks only once (#805).
     var isRequesting = false
     var onContinue: () -> Void
 
@@ -71,15 +72,23 @@ struct PhotoPermissionIntroView: View {
 
             // Stays put while the options scroll.
             Button(action: onContinue) {
-                Text("繼續")
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundColor(CameraTheme.inkOnAccent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Capsule().fill(CameraTheme.accent))
+                ZStack {
+                    Text("繼續")
+                        .font(.system(size: 15, weight: .heavy))
+                        .opacity(isRequesting ? 0 : 1)
+                    if isRequesting {
+                        ProgressView().tint(CameraTheme.inkOnAccent)
+                    }
+                }
+                .foregroundColor(CameraTheme.inkOnAccent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Capsule().fill(CameraTheme.accent))
             }
             .buttonStyle(.plain)
             .disabled(isRequesting)
+            .accessibilityLabel("繼續")
+            .accessibilityValue(isRequesting ? "處理中" : "")
             .accessibilityIdentifier("permissionIntroContinue")
             .padding(.horizontal, 16)
             .padding(.top, 10)

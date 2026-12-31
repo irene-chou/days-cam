@@ -1245,3 +1245,209 @@ extension PhotoWallModelTests {
         XCTAssertEqual(model.sections, sectionsBefore, "3")
     }
 }
+
+/// #805: the wall says it is working while 加入照片, 從相簿移除 and 刪除 wait
+/// for the library (acceptance 1–3, 7).
+extension PhotoWallModelTests {
+    /// 1: while the add waits, the busy state reads "正在加入 N 張照片…", was
+    /// spoken once and 加入照片 is off; a second add is dropped; success
+    /// clears it and shows the photos.
+    func test_805_1_addingIsBusyWithTheCountUntilItEnds() async throws {
+        let (store, profile) = try makeStore()
+        let library = FakeRecordAlbumLibrary(assets: [asset("x", 1, 3), asset("y", 1, 4)])
+        let latch = AlbumCreationLatch()
+        var calls = 0
+        library.onAddAssets = { calls += 1; await latch.hold() }
+        let model = makeModel(store: store, profile: profile, library: library)
+        var spoken: [String] = []
+        model.announce = { spoken.append($0) }
+        XCTAssertNil(model.addingPhotoCount)
+        XCTAssertTrue(model.canAddPhotos)
+
+        let adding = Task { await model.addPhotos(ids: ["x", "y"]) }
+        try await latch.waitUntilHolding()
+        XCTAssertEqual(model.addingPhotoCount, 2, "1")
+        XCTAssertEqual(model.addingPhotosText, "正在加入 2 張照片…", "1")
+        XCTAssertEqual(spoken, ["正在加入 2 張照片…"], "1 spoken once")
+        XCTAssertFalse(model.canAddPhotos, "1")
+        XCTAssertFalse(model.beginAddingPhotos(), "1 加入照片 does nothing meanwhile")
+        await model.addPhotos(ids: ["x"])
+        XCTAssertEqual(calls, 1, "1 a second add is dropped")
+        XCTAssertEqual(model.addingPhotoCount, 2, "1 and leaves the first one's state")
+
+        latch.release()
+        await adding.value
+        XCTAssertNil(model.addingPhotoCount, "1 cleared on success")
+        XCTAssertNil(model.addingPhotosText, "1")
+        XCTAssertTrue(model.canAddPhotos, "1")
+        XCTAssertEqual(texts(model), ["第 3 天", "第 4 天"], "1")
+        XCTAssertNil(model.toastState, "no success toast")
+        XCTAssertNil(model.errorMessage)
+    }
+
+    /// 2: a library error clears the busy state and reports as before.
+    func test_805_2_failedAddClearsBusyAndReports() async throws {
+        let (store, profile) = try makeStore()
+        let library = FakeRecordAlbumLibrary(assets: [asset("x", 1, 3)])
+        let latch = AlbumCreationLatch()
+        library.onAddAssets = { await latch.hold() }
+        library.failure = .failed("相簿忙碌中")
+        let model = makeModel(store: store, profile: profile, library: library)
+        model.announce = { _ in }
+
+        let adding = Task { await model.addPhotos(ids: ["x"]) }
+        try await latch.waitUntilHolding()
+        XCTAssertEqual(model.addingPhotoCount, 1, "2 busy before the failure")
+        latch.release()
+        await adding.value
+
+        XCTAssertNil(model.addingPhotoCount, "2")
+        XCTAssertTrue(model.canAddPhotos, "2")
+        XCTAssertEqual(model.errorMessage, "相簿忙碌中", "2")
+        XCTAssertEqual(model.errorTitle, PhotoWallModel.addFailedTitle, "2")
+        XCTAssertEqual(model.content, .empty, "2")
+    }
+
+    /// 2: an add that never answers stays busy until the queue's timeout,
+    /// then clears and reports the timeout.
+    func test_805_2_timedOutAddClearsBusyAndReports() async throws {
+        let (store, profile) = try makeStore()
+        let library = FakeRecordAlbumLibrary(assets: [asset("x", 1, 3)])
+        let latch = AlbumCreationLatch()
+        library.onAddAssets = { await latch.hold() }
+        let model = PhotoWallModel(profileID: profile.id, store: store, library: library, calendar: calendar,
+                                   saveCoordinator: CaptureSaveCoordinator(workTimeout: 0.2),
+                                   todayText: { _ in "今天第 10 天" })
+        model.announce = { _ in }
+
+        let adding = Task { await model.addPhotos(ids: ["x"]) }
+        try await latch.waitUntilHolding()
+        XCTAssertEqual(model.addingPhotoCount, 1, "2 busy while waiting")
+        await adding.value
+
+        XCTAssertNil(model.addingPhotoCount, "2")
+        XCTAssertEqual(model.errorMessage, "照片庫沒有回應，請再試一次。", "2")
+        latch.release()
+    }
+
+    /// 3: nothing picked never shows the busy state, speaks nothing and
+    /// writes nothing.
+    func test_805_3_addingNothingIsNeverBusy() async throws {
+        let (store, profile) = try makeStore()
+        let library = FakeRecordAlbumLibrary(assets: [asset("x", 1, 3)])
+        var calls = 0
+        library.onAddAssets = { calls += 1 }
+        let model = makeModel(store: store, profile: profile, library: library)
+        var spoken: [String] = []
+        model.announce = { spoken.append($0) }
+        var seen: [Int?] = []
+        let watch = model.$addingPhotoCount.sink { seen.append($0) }
+
+        await model.addPhotos(ids: [])
+
+        watch.cancel()
+        XCTAssertEqual(seen, [nil], "3 never set")
+        XCTAssertTrue(spoken.isEmpty, "3")
+        XCTAssertEqual(calls, 0, "3")
+        XCTAssertNil(model.errorMessage, "3")
+    }
+
+    /// 7: "繼續" stays busy from the tap, through the system prompt, until
+    /// the albums made after full access are done.
+    func test_805_7_introStaysBusyThroughTheAlbumBackfill() async throws {
+        let (store, profile) = try makeStore()
+        let library = FakeRecordAlbumLibrary(status: .notDetermined)
+        let latch = AlbumCreationLatch()
+        let model = PhotoWallModel(profileID: profile.id, store: store, library: library, calendar: calendar,
+                                   todayText: { _ in "" }, backfillAlbums: { await latch.hold() })
+        XCTAssertFalse(model.isRequestingAccess)
+
+        let continuing = Task { await model.continueFromIntro() }
+        try await latch.waitUntilHolding()
+        XCTAssertTrue(model.isRequestingAccess, "7 busy while the albums are made")
+        XCTAssertEqual(model.content, .permissionIntro, "7 the intro is still up")
+        latch.release()
+        await continuing.value
+
+        XCTAssertFalse(model.isRequestingAccess, "7")
+        XCTAssertEqual(model.content, .empty, "7")
+    }
+
+    private func gatedSelection(ticking ids: [String]) throws -> (PhotoWallModel, GatedAlbumLibrary) {
+        let (store, profile) = try makeStore(albumIdentifier: "album")
+        let library = GatedAlbumLibrary(base: fiveJanuaryPhotos())
+        let model = PhotoWallModel(profileID: profile.id, store: store, library: library, calendar: calendar,
+                                   todayText: { _ in "" }, defaults: freshDefaults(),
+                                   scheduleAfter: { _, _ in })
+        model.announce = { _ in }
+        model.beginSelecting()
+        ids.forEach(model.toggle)
+        return (model, library)
+    }
+
+    /// 7: while 從相簿移除 waits for the album, 刪除 is busy and both bar
+    /// actions are off; a second removal is dropped; the end clears it.
+    func test_805_7_removingSelectionIsBusyUntilItEnds() async throws {
+        let (model, library) = try gatedSelection(ticking: ["p6", "p7"])
+        let latch = AlbumCreationLatch()
+        library.onRemoveAssets = { await latch.hold() }
+        XCTAssertFalse(model.isRemovingSelection)
+        XCTAssertTrue(model.canRemoveSelection)
+        XCTAssertTrue(model.canExportSelection)
+
+        let removing = Task { await model.removeSelected() }
+        try await latch.waitUntilHolding()
+        XCTAssertTrue(model.isRemovingSelection, "7")
+        XCTAssertFalse(model.canRemoveSelection, "7")
+        XCTAssertFalse(model.canExportSelection, "7")
+        await model.removeSelected()
+        await model.deleteSelected()
+        XCTAssertEqual(library.base.removeCalls.count, 0, "7 nothing more started")
+        XCTAssertTrue(library.base.deleteCalls.isEmpty, "7")
+
+        latch.release()
+        await removing.value
+        XCTAssertFalse(model.isRemovingSelection, "7")
+        XCTAssertEqual(library.base.removeCalls, [["p6", "p7"]], "7 one removal")
+        XCTAssertEqual(model.toastState?.message, "已從相簿移除 2 張", "7")
+        XCTAssertFalse(model.isSelecting)
+    }
+
+    /// 7: a failed removal clears the busy state and keeps the selection.
+    func test_805_7_failedRemovalClearsBusy() async throws {
+        let (model, library) = try gatedSelection(ticking: ["p6"])
+        library.base.failure = .failed("壞了")
+
+        await model.removeSelected()
+
+        XCTAssertFalse(model.isRemovingSelection, "7")
+        XCTAssertTrue(model.canRemoveSelection, "7")
+        XCTAssertEqual(model.errorMessage, "壞了", "7")
+        XCTAssertEqual(model.selectedIDs, ["p6"], "7")
+    }
+
+    /// 7: 刪除 is busy from the tap through the system confirmation; a cancel
+    /// clears it and changes nothing.
+    func test_805_7_deletingSelectionIsBusyUntilItEnds() async throws {
+        let (model, library) = try gatedSelection(ticking: ["p6", "p10"])
+        let latch = AlbumCreationLatch()
+        library.onDeleteAssets = { await latch.hold() }
+
+        let deleting = Task { await model.deleteSelected() }
+        try await latch.waitUntilHolding()
+        XCTAssertTrue(model.isRemovingSelection, "7")
+        XCTAssertFalse(model.canRemoveSelection, "7")
+        XCTAssertFalse(model.canExportSelection, "7")
+        latch.release()
+        await deleting.value
+        XCTAssertFalse(model.isRemovingSelection, "7")
+        XCTAssertEqual(model.toastState?.message, "已刪除 2 張", "7")
+
+        let (cancelled, cancelledLibrary) = try gatedSelection(ticking: ["p6"])
+        cancelledLibrary.base.confirmsDeletion = false
+        await cancelled.deleteSelected()
+        XCTAssertFalse(cancelled.isRemovingSelection, "7 cancel clears it")
+        XCTAssertTrue(cancelled.canRemoveSelection, "7")
+        XCTAssertEqual(cancelled.photoIDs.count, 5, "7")
+    }
+}

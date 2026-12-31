@@ -56,6 +56,9 @@ struct BarIconButton: View {
     let systemImage: String
     let label: String
     let color: Color
+    /// A spinner takes the symbol's place: the action is running (#805); the
+    /// caller disables the button.
+    var isBusy = false
     let action: () -> Void
 
     var body: some View {
@@ -63,6 +66,14 @@ struct BarIconButton: View {
             Image(systemName: systemImage)
                 .font(.system(size: 22))
                 .foregroundColor(color)
+                .opacity(isBusy ? 0 : 1)
+                .overlay {
+                    if isBusy {
+                        ProgressView()
+                            .tint(color)
+                            .accessibilityIdentifier("barIconBusy")
+                    }
+                }
                 .frame(width: Self.side, height: Self.side)
                 .contentShape(Rectangle())
         }

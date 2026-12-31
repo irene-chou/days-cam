@@ -32,7 +32,11 @@ struct AlbumPickerView: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        if option.isSelected {
+                        if option.id == nil, model.isCreatingAlbum {
+                            // The album is being created (#805).
+                            ProgressView()
+                                .accessibilityIdentifier("albumCreating")
+                        } else if option.isSelected {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(CameraTheme.active)
@@ -41,8 +45,10 @@ struct AlbumPickerView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(option.id == nil && model.isCreatingAlbum)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel([option.title, option.detail].compactMap { $0 }.joined(separator: "，"))
+                .accessibilityValue(option.id == nil && model.isCreatingAlbum ? "正在建立" : "")
                 .accessibilityAddTraits(option.isSelected ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("albumOption")
                 .listRowBackground(Color.clear)

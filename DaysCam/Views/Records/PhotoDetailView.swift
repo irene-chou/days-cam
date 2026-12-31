@@ -114,10 +114,12 @@ struct PhotoDetailView: View {
             }
             .disabled(!model.canStartExport)
             .accessibilityIdentifier("photoDetailExportButton")
-            BarIconButton(systemImage: "trash", label: "刪除", color: SelectionActionButton.destructive) {
+            // A spinner while the photo is being removed or deleted (#805).
+            BarIconButton(systemImage: "trash", label: "刪除", color: SelectionActionButton.destructive,
+                          isBusy: model.isRemoving) {
                 showsRemoveOrDelete = true
             }
-            .disabled(model.currentPhoto == nil)
+            .disabled(!model.canRemove)
             .accessibilityIdentifier("photoDetailDeleteButton")
             .removeOrDeleteDialog(isPresented: $showsRemoveOrDelete,
                                   title: RemoveOrDeleteDialog.title(recordName: model.recordName),
