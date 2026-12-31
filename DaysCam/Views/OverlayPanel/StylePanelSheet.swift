@@ -1,25 +1,74 @@
 import SwiftUI
 
+/// The downward drag that closes a photo's 文字樣式 page (#802): from the
+/// blank space around the preview or from the sheet's title row. The page
+/// does not follow the finger; it closes when the drag ends.
+enum StylePageDismissDrag {
+    /// How far down (pt) a drag has to end for the page to close: more than
+    /// the title row's 44pt, so a touch that slips does not count.
+    static let minimumDownwardTravel: CGFloat = 60
+
+    /// Whether a drag that ended with `translation` closes the page: down by
+    /// at least `minimumDownwardTravel` and more vertical than horizontal.
+    static func closes(translation: CGSize) -> Bool {
+        translation.height >= minimumDownwardTravel && translation.height > abs(translation.width)
+    }
+
+    /// A touch that ends within this far (pt) of where it began is a tap.
+    static let tapSlop: CGFloat = 10
+
+    /// Whether a touch that ended with `translation` was a tap.
+    static func isTap(translation: CGSize) -> Bool {
+        abs(translation.width) < tapSlop && abs(translation.height) < tapSlop
+    }
+
+    /// The gesture itself; `onClose` runs once, when a closing drag ends.
+    static func gesture(onClose: @escaping () -> Void) -> some Gesture {
+        DragGesture(minimumDistance: tapSlop).onEnded { value in
+            if closes(translation: value.translation) {
+                onClose()
+            }
+        }
+    }
+
+    /// The blank space's gesture: a tap closes too. One gesture decides both
+    /// when the touch ends, so a short drag is neither (a tap gesture beside
+    /// the drag still fired after 40pt of travel).
+    static func tapOrDragGesture(onClose: @escaping () -> Void) -> some Gesture {
+        DragGesture(minimumDistance: 0).onEnded { value in
+            if isTap(translation: value.translation) || closes(translation: value.translation) {
+                onClose()
+            }
+        }
+    }
+}
+
 /// The 文字樣式 sheet from the bottom (#718 option A): its title row (‹ on a
 /// layer's page; no key of its own to close, the host's 收起 does that,
-/// #787), the layer panel flat on the sheet's one surface, and on the layer
-/// list a line saying where changes are saved. A photo's style page shows
-/// it; the host sizes and places it.
+/// #787; a drag down on the row asks the host to close, #802), the layer
+/// panel flat on the sheet's one surface, and on the layer list a line
+/// saying where changes are saved. A photo's style page shows it; the host
+/// sizes and places it.
 struct StylePanelSheet<Host: OverlayPanelHosting>: View {
     @ObservedObject private var model: Host
     @ObservedObject private var panelModel: OverlayPanelModel
     private let contentHeight: CGFloat
     private let tabBarHeight: CGFloat
     private let note: String
+    private let onDismissDrag: () -> Void
 
     /// `contentHeight` is the panel's on the layer list; a layer's page also
     /// takes the note's row. `note` says where changes are saved.
-    init(model: Host, contentHeight: CGFloat, tabBarHeight: CGFloat, note: String) {
+    /// `onDismissDrag` runs when a drag down on the title row ends past
+    /// `StylePageDismissDrag.minimumDownwardTravel`.
+    init(model: Host, contentHeight: CGFloat, tabBarHeight: CGFloat, note: String,
+         onDismissDrag: @escaping () -> Void) {
         _model = ObservedObject(wrappedValue: model)
         _panelModel = ObservedObject(wrappedValue: model.panelModel)
         self.contentHeight = contentHeight
         self.tabBarHeight = tabBarHeight
         self.note = note
+        self.onDismissDrag = onDismissDrag
     }
 
     /// The sheet's rows other than the panel's content: the title row, the
@@ -75,6 +124,10 @@ struct StylePanelSheet<Host: OverlayPanelHosting>: View {
             .padding(.horizontal, 8)
         }
         .frame(height: CameraScreenLayoutMetrics.styleSheetHeaderHeight)
+        // The whole row, title included, takes the drag down that closes the
+        // page (#802); the back key keeps its tap.
+        .contentShape(Rectangle())
+        .gesture(StylePageDismissDrag.gesture(onClose: onDismissDrag))
     }
 
     private var noteRow: some View {
