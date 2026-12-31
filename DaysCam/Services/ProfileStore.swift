@@ -6,8 +6,6 @@ import UIKit
 enum ProfileStoreError: Error, Equatable {
     /// The profile limit has been reached; nothing was written (PRD FR-1.7).
     case limitReached(limit: Int)
-    /// The only remaining profile cannot be deleted (PRD FR-1.8).
-    case lastProfile
     /// No stored profile has this identifier.
     case profileNotFound(id: UUID)
     /// The profile violates one of the PRD §4.1 invariants.
@@ -48,7 +46,8 @@ final class ProfileStore: ObservableObject {
     /// The camera screen shows a one-off alert for this (PRD §7.3).
     @Published private(set) var didRecoverFromCorruption = false
     /// True only when this launch's `load()` found no profile file at all and
-    /// no 1.x trace — a fresh install (TASK-96, #400). It seeds the default
+    /// no 1.x data still waiting to be migrated — a fresh install (TASK-96,
+    /// #400), or one whose every record was deleted (#789). It seeds the default
     /// profile unless `seedsFreshInstall` is off, in which case the list stays
     /// empty until the user adds a record (#763). An
     /// unreadable file, or one holding no usable record, is re-seeded too,
@@ -210,10 +209,16 @@ extension ProfileStore {
             // trace remains; otherwise (corrupt file set aside, an earlier
             // write that failed) the seeded profile still has to receive the
             // old photos and album, and `load()` migrates it.
-            let hasLegacyData = LegacyDataMigrator.hasLegacyData(
-                in: directory, profilesFileName: Self.fileName,
-                photosFileName: CapturedPhotoStore.fileName,
-                defaults: defaults, fileManager: fileManager)
+            //
+            // Those traces (the v1 backup, photos.json) stay on disk after the
+            // migration, so once it is recorded as done they say nothing: the
+            // file is missing because the user deleted every record (#789),
+            // and seeding here would bring one back on each launch.
+            let hasLegacyData = LegacyDataMigrator.needsMigration(defaults: defaults)
+                && LegacyDataMigrator.hasLegacyData(
+                    in: directory, profilesFileName: Self.fileName,
+                    photosFileName: CapturedPhotoStore.fileName,
+                    defaults: defaults, fileManager: fileManager)
             isFreshInstall = !hasLegacyData
             if isFreshInstall && !seedsFreshInstall {
                 profiles = []
@@ -417,26 +422,11 @@ extension ProfileStore {
         return (candidate, updated)
     }
 
-    /// Deletes a profile, refusing to remove the last one (PRD FR-1.8).
+    /// Deletes a profile, the last one included (#789; also how a first
+    /// record whose editor was backed out is dropped, #763). With none left
+    /// `selectedProfileID` is nil and `persist` removes the file, so the next
+    /// launch starts with an empty list, not a "no usable record" recovery.
     func delete(id: UUID) throws {
-        guard profiles.contains(where: { $0.id == id }) else {
-            throw ProfileStoreError.profileNotFound(id: id)
-        }
-        guard profiles.count > 1 else {
-            throw ProfileStoreError.lastProfile
-        }
-
-        var updated = profiles
-        updated.removeAll { $0.id == id }
-        try commit(updated)
-        resolveSelection()
-    }
-
-    /// Removes a record that was added a moment ago and never confirmed, even
-    /// when it is the only one (#763: the first record's editor was backed
-    /// out). Leaves no record at all; `persist` then removes the file so the
-    /// next launch is a fresh install, not a "no usable record" recovery.
-    func discardUnconfirmed(id: UUID) throws {
         guard profiles.contains(where: { $0.id == id }) else {
             throw ProfileStoreError.profileNotFound(id: id)
         }

@@ -326,11 +326,9 @@ final class RecordListModel: ObservableObject {
 
     // MARK: - Deleting
 
-    var canDelete: Bool { profiles.count > 1 }
-
-    /// Arms the delete confirmation; a no-op with one record left.
+    /// Arms the delete confirmation; the last record can go too (#789).
     func requestDeletion(of id: UUID) {
-        guard canDelete, let profile = profile(id: id) else { return }
+        guard let profile = profile(id: id) else { return }
         deletionCandidate = profile
     }
 
@@ -501,7 +499,7 @@ final class RecordListModel: ObservableObject {
     private func discardDraft() {
         guard let id = draftID else { return }
         draftID = nil
-        try? store.discardUnconfirmed(id: id)
+        try? store.delete(id: id)
         if let previous = draftPreviousSelectedID, profiles.contains(where: { $0.id == previous }) {
             store.select(id: previous)
         }

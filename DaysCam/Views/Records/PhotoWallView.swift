@@ -215,7 +215,6 @@ struct PhotoWallView: View {
             } label: {
                 Label("刪除相簿", systemImage: "trash")
             }
-            .disabled(!listModel.canDelete)
         } label: {
             Image(systemName: "ellipsis")
         }

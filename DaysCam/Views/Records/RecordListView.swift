@@ -186,16 +186,14 @@ struct RecordListView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    if model.canDelete {
-                        Button(role: .destructive) {
-                            model.requestDeletion(of: row.id)
-                        } label: {
-                            Text("刪除")
-                        }
-                        // The stack's tint would paint this like 編輯 (#776).
-                        .tint(SelectionActionButton.destructive)
-                        .accessibilityIdentifier("recordDeleteButton")
+                    Button(role: .destructive) {
+                        model.requestDeletion(of: row.id)
+                    } label: {
+                        Text("刪除")
                     }
+                    // The stack's tint would paint this like 編輯 (#776).
+                    .tint(SelectionActionButton.destructive)
+                    .accessibilityIdentifier("recordDeleteButton")
                     Button {
                         model.edit(id: row.id)
                     } label: {
