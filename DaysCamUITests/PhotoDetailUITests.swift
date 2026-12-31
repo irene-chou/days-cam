@@ -57,7 +57,7 @@ final class PhotoDetailUITests: XCTestCase {
                        "title was \(title)", file: file, line: line)
     }
 
-    /// The 文字樣式 button, first of 文字樣式｜匯出｜刪除.
+    /// The 文字樣式 button at the top right (#774).
     private func styleButton() -> XCUIElement { element("photoDetailStyleButton") }
 
     private func shot(_ name: String) {
@@ -84,42 +84,36 @@ final class PhotoDetailUITests: XCTestCase {
         XCTAssertFalse(element("photoDetailCaption").exists)
     }
 
-    /// #679-1: 匯出 on the left, 刪除 on the right, the wall's selection bar:
-    /// same size and place as there. No ⋯, no 文字樣式.
-    func testBottomBarMatchesTheWallSelectionBar() {
+    /// #774-2, #774-3: 匯出 is the wide 52pt capsule, 刪除 an icon key of 44pt
+    /// or more at its right; 文字樣式 is at the top right. No ⋯.
+    func testBottomBarHasWideExportAndStyleSitsTopRight() {
         launchWall(mixedAspects: true)
-        element("wallSelectButton").tap()
-        cell(4).tap()
-        let wallExport = element("wallExportButton")
-        let wallDelete = element("wallDeleteButton")
-        XCTAssertTrue(wallExport.waitForExistence(timeout: 5))
-        XCTAssertTrue(wallExport.isEnabled)
-        let wallFrames = (wallExport.frame, wallDelete.frame)
-        Thread.sleep(forTimeInterval: 0.5)
-        shot("wall-selection-bar")
-        element("wallCancelSelectionButton").tap()
-        XCTAssertTrue(element("wallSelectButton").waitForExistence(timeout: 5))
-
         openViewer(cell: 4)
+        let style = element("photoDetailStyleButton")
         let export = element("photoDetailExportButton")
         let delete = element("photoDetailDeleteButton")
         XCTAssertTrue(export.waitForExistence(timeout: 5))
+        XCTAssertTrue(style.exists)
         XCTAssertTrue(delete.exists)
         XCTAssertTrue(export.isEnabled)
         XCTAssertTrue(delete.isEnabled)
-        XCTAssertTrue(export.label.contains("匯出"), export.label)
-        XCTAssertTrue(delete.label.contains("刪除"), delete.label)
-        XCTAssertLessThan(export.frame.midX, delete.frame.midX, "匯出 left of 刪除")
-        XCTAssertTrue(app.frame.contains(export.frame) && app.frame.contains(delete.frame))
-        // #745: three equal shares (文字樣式｜匯出｜刪除), the wall's two are wider.
-        let toggle = element("photoDetailStyleButton").frame
-        XCTAssertEqual(export.frame.width, wallFrames.0.width * 2 / 3, accuracy: 1.5, "a third of the bar")
-        XCTAssertEqual(delete.frame.width, export.frame.width, accuracy: 1, "equal shares")
-        XCTAssertEqual(toggle.width, export.frame.width, accuracy: 1, "equal shares")
-        for (viewer, wall) in [(export.frame, wallFrames.0), (delete.frame, wallFrames.1)] {
-            XCTAssertEqual(viewer.height, wall.height, accuracy: 1, "same height as the wall's")
-            XCTAssertEqual(viewer.maxY, wall.maxY, accuracy: 1, "same place as the wall's")
+        XCTAssertTrue(style.label.contains("文字樣式"), "#774-3 \(style.label)")
+        XCTAssertTrue(export.label.contains("匯出"), "#774-3 \(export.label)")
+        XCTAssertTrue(delete.label.contains("刪除"), "#774-3 \(delete.label)")
+        XCTAssertTrue(export.frame.maxX <= delete.frame.minX + 1,
+                      "#774-2 export \(export.frame) delete \(delete.frame)")
+        for frame in [style.frame, export.frame, delete.frame] {
+            XCTAssertTrue(app.frame.contains(frame), "#774-2 on screen \(frame)")
         }
+        XCTAssertEqual(export.frame.height, 52, accuracy: 1, "#774-2 the capsule's height")
+        XCTAssertGreaterThan(export.frame.width, app.frame.width / 2, "#774-2 the wide primary action")
+        XCTAssertGreaterThanOrEqual(delete.frame.width, 43.5, "#774-2 icon key \(delete.frame)")
+        XCTAssertGreaterThanOrEqual(delete.frame.height, 43.5, "#774-2 icon key \(delete.frame)")
+        XCTAssertEqual(delete.frame.midY, export.frame.midY, accuracy: 1, "one row")
+        // 文字樣式 is in the navigation bar: right half, above the photo.
+        let image = element("photoDetailImage").frame
+        XCTAssertGreaterThan(style.frame.midX, app.frame.midX, "#774-2 top right \(style.frame)")
+        XCTAssertLessThanOrEqual(style.frame.maxY, image.minY + 1, "#774-2 above the photo \(style.frame) \(image)")
         XCTAssertFalse(element("photoDetailMoreButton").exists, "no ⋯")
                 XCTAssertFalse(element("exportButton").exists)
         shot("photo-detail-buttons")
@@ -260,17 +254,18 @@ final class PhotoDetailUITests: XCTestCase {
         shot("photo-detail-landscape")
     }
 
-    /// #745-1: the bar reads 文字樣式｜匯出｜刪除 left to right, equal widths,
-    /// the title uncut, and the page shows the overlay with no switch.
-    func testStyleButtonSitsFirst() {
+    /// #745-1 as changed by #774: 文字樣式 is at the top right, above the
+    /// bottom bar's 匯出｜刪除, and the page shows the overlay with no switch.
+    func testStyleButtonSitsTopRight() {
         launchWall()
         openViewer(cell: 4)
         let style = styleButton()
         XCTAssertTrue(style.waitForExistence(timeout: 5))
         let export = element("photoDetailExportButton").frame
         let delete = element("photoDetailDeleteButton").frame
-        XCTAssertTrue(style.frame.maxX <= export.minX + 1 && export.maxX <= delete.minX + 1,
+        XCTAssertTrue(style.frame.maxY <= export.minY && export.maxX <= delete.minX + 1,
                       "1 style \(style.frame) export \(export) delete \(delete)")
+        XCTAssertGreaterThan(style.frame.midX, app.frame.midX, "1 right half \(style.frame)")
         XCTAssertTrue(style.label.contains("文字樣式"), "1 \(style.label)")
         XCTAssertTrue((style.value as? String ?? "").isEmpty, "no on/off state")
         XCTAssertTrue(app.frame.contains(style.frame))

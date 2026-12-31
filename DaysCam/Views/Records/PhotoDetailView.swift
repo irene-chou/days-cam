@@ -4,9 +4,9 @@ import SwiftUI
 ///
 /// Each photo is shown at its own aspect ratio, the plain original unless
 /// 疊字 is on (`PhotoDetailModel.pageImage`, #699, #738); swiping moves
-/// through the wall's order. The bottom bar is the wall's selection bar
-/// (#679): 疊字 marks every page, 匯出 opens the export sheet the batch export uses, with just this
-/// photo, and 刪除 asks remove-or-delete (FR-18.6).
+/// through the wall's order. 文字樣式 sits at the top right; the bottom bar
+/// (#774) holds the wide 匯出 that opens the export sheet the batch export
+/// uses, with just this photo, and 刪除 that asks remove-or-delete (FR-18.6).
 struct PhotoDetailView: View {
     @StateObject private var model: PhotoDetailModel
     @Environment(\.dismiss) private var dismiss
@@ -41,6 +41,7 @@ struct PhotoDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { titleView }
+            ToolbarItem(placement: .topBarTrailing) { styleButton }
         }
         .tint(CameraTheme.active)
         .onAppear {
@@ -88,24 +89,32 @@ struct PhotoDetailView: View {
         .accessibilityIdentifier("photoDetailTitle")
     }
 
+    /// 文字樣式 at the top right (#774): opens the record's style page, and is
+    /// pressable for a photo without a date too.
+    private var styleButton: some View {
+        Button {
+            stylingPhoto = model.currentPhoto
+        } label: {
+            Image(systemName: "text.below.photo")
+        }
+        .disabled(model.currentPhoto == nil)
+        .accessibilityLabel("文字樣式")
+        .accessibilityIdentifier("photoDetailStyleButton")
+    }
+
     // MARK: - Bottom bar (#679)
 
-    /// 文字樣式｜匯出｜刪除, the wall's selection bar. 文字樣式 opens the record's
-    /// style page and is pressable for a photo without a date too. 匯出 is off for a photo without
-    /// a date (§6.1.3); 刪除 asks remove-or-delete, its popover pointing at it.
+    /// 匯出｜刪除: 匯出 is the wide primary capsule, 刪除 an icon key at its
+    /// right (#774). 匯出 is off for a photo without a date (§6.1.3); 刪除
+    /// asks remove-or-delete, its popover pointing at it.
     private var actionBar: some View {
-        SelectionActionBar {
-            SelectionActionButton(title: "文字樣式", systemImage: "text.below.photo", color: CameraTheme.ink) {
-                stylingPhoto = model.currentPhoto
-            }
-            .disabled(model.currentPhoto == nil)
-            .accessibilityIdentifier("photoDetailStyleButton")
-            SelectionActionButton(title: "匯出", systemImage: "square.and.arrow.up", color: CameraTheme.ink) {
+        PrimaryActionBar {
+            PrimaryCapsuleButton(title: "匯出", systemImage: "square.and.arrow.up") {
                 model.beginExport()
             }
             .disabled(!model.canStartExport)
             .accessibilityIdentifier("photoDetailExportButton")
-            SelectionActionButton(title: "刪除", systemImage: "trash", color: SelectionActionButton.destructive) {
+            BarIconButton(systemImage: "trash", label: "刪除", color: SelectionActionButton.destructive) {
                 showsRemoveOrDelete = true
             }
             .disabled(model.currentPhoto == nil)
@@ -115,6 +124,9 @@ struct PhotoDetailView: View {
                                   recordName: model.recordName,
                                   onRemove: { Task { await model.removeFromRecord() } },
                                   onDelete: { Task { await model.deletePhoto() } })
+        }
+        .overlay(alignment: .top) {
+            Rectangle().fill(CameraTheme.ink.opacity(0.08)).frame(height: 1)
         }
     }
 

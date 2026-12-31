@@ -271,6 +271,10 @@ struct PhotoWallView: View {
                                     }
                                 }
                             }
+                            // The lazy grid's own height is an estimate until
+                            // every row is built; a wrong one leaves the wall
+                            // a row off the newest photo (#774).
+                            .frame(height: Self.gridHeight(count: section.cells.count, side: side), alignment: .top)
                         }
                     }
                     .padding(.horizontal, Self.columnSpacing)
@@ -365,6 +369,13 @@ struct PhotoWallView: View {
             return
         }
         if let index = slide.index(at: finger, in: ids, tolerance: side) { model.dragSelection(to: index) }
+    }
+
+    /// The height of a section of `count` squares, known without building its
+    /// rows (#774).
+    static func gridHeight(count: Int, side: CGFloat) -> CGFloat {
+        let rows = CGFloat((count + columnCount - 1) / columnCount)
+        return rows * side + max(0, rows - 1) * columnSpacing
     }
 
     /// The square side that fits three columns in `width` (FR-17.3).
@@ -636,47 +647,24 @@ struct PhotoWallView: View {
 
     // MARK: - Bottom bar (FR-17.6)
 
+    /// 加入照片 as an icon key on the left, 拍照 as the wide primary capsule
+    /// filling the rest (#774).
     private var bottomBar: some View {
-        HStack {
-            Button {
+        PrimaryActionBar {
+            BarIconButton(systemImage: "photo.badge.plus", label: "加入照片", color: CameraTheme.ink) {
                 if model.beginAddingPhotos() { showsPicker = true }
-            } label: {
-                Image(systemName: "photo.badge.plus")
-                    .font(.system(size: 22))
-                    .foregroundColor(CameraTheme.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("加入照片")
             .accessibilityIdentifier("addPhotosButton")
-            Spacer()
-            Button {
+            PrimaryCapsuleButton(title: "拍照", systemImage: "camera") {
                 // Hidden under the camera: re-reading the album on each save
                 // ran on the main thread mid capture flight and made it
                 // stutter. `cameraDidClose` reads once and follows again.
                 model.stopObservingLibrary()
                 listModel.pauseLibraryUpdates()
                 camera = CameraSession(model: makeCameraModel(model.profileID))
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "camera")
-                        .font(.system(size: 17, weight: .semibold))
-                    Text("拍照")
-                        .font(.system(size: 14, weight: .heavy))
-                }
-                .foregroundColor(CameraTheme.inkOnAccent)
-                .padding(.leading, 12)
-                .padding(.trailing, 16)
-                .padding(.vertical, 9)
-                .background(Capsule().fill(CameraTheme.accent))
             }
-            .buttonStyle(.plain)
             .accessibilityIdentifier("wallCameraButton")
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
     }
 
     private func cameraDidClose() {

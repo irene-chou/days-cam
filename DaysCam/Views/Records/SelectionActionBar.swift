@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The bottom bar of icon-over-title actions (PRD 2.0 FR-17.13, D8): the
-/// wall's selection bar and the viewer's 疊字｜匯出｜刪除 (#679, #738), so both look the
-/// same. Each action takes an equal share of the width.
+/// wall's selection bar. Each action takes an equal share of the width. The
+/// viewer's bar was this one too until #774 gave it a `PrimaryActionBar`.
 struct SelectionActionBar<Content: View>: View {
     @ViewBuilder var content: Content
 
