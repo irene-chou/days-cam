@@ -87,6 +87,76 @@ final class CameraHUDUITests: XCTestCase {
         XCTAssertFalse(frame.intersects(thumbnail), "\(message) clear of 返回圖庫", file: file, line: line)
     }
 
+    /// How long a wait may take. CI's runner is several times slower than a
+    /// desk Mac (#758).
+    private let patience: TimeInterval = 10
+
+    /// One open quick-zoom preset, as read from a snapshot.
+    private struct OpenPreset: Equatable {
+        let identifier: String
+        let frame: CGRect
+    }
+
+    /// Every quick-zoom preset on screen, from one snapshot of the app: all
+    /// of them at the same moment, or none.
+    private func zoomPresetsInOneSnapshot() -> [OpenPreset] {
+        guard let root = try? app.snapshot() else { return [] }
+        var found: [OpenPreset] = []
+        var pending: [XCUIElementSnapshot] = [root]
+        while let next = pending.popLast() {
+            if next.identifier.hasPrefix("zoomPreset-") {
+                found.append(OpenPreset(identifier: next.identifier, frame: next.frame))
+            }
+            pending.append(contentsOf: next.children)
+        }
+        return found.sorted { $0.identifier < $1.identifier }
+    }
+
+    /// Opens the quick-zoom capsule and returns its presets once two
+    /// snapshots in a row agree, which is when the opening animation is over.
+    ///
+    /// The capsule closes itself 3s after it opens (#302), so its presets
+    /// cannot be read one query at a time: on a slow runner it is gone before
+    /// the last one is asked for (#758). Each read here is one snapshot, and
+    /// a capsule that closed in between is opened again.
+    private func openZoomCapsule(_ message: String, file: StaticString = #filePath, line: UInt = #line) -> [OpenPreset] {
+        let round = app.buttons["zoomRoundButton"]
+        let two = app.buttons["zoomPreset-焦段 2 倍"]
+        let deadline = Date().addingTimeInterval(45)
+        var last: [OpenPreset] = []
+        var opened = 0
+        while Date() < deadline {
+            let now = zoomPresetsInOneSnapshot()
+            if now.count >= 2 {
+                if now == last { return now }
+                last = now
+                continue
+            }
+            last = []
+            if round.exists {
+                round.tap()
+                opened += 1
+            }
+            _ = two.waitForExistence(timeout: patience)
+        }
+        XCTFail("\(message): the capsule never stayed open long enough to read, opened \(opened) times",
+                file: file, line: line)
+        return []
+    }
+
+    /// Waits until the focus reticle is centred within 30pt of `point`, asking
+    /// for its frame at least once however slow the runner is.
+    private func waitForReticle(at point: CGPoint) -> (arrived: Bool, frame: CGRect) {
+        let reticle = element("focusReticle")
+        let deadline = Date().addingTimeInterval(patience)
+        while true {
+            let frame = reticle.exists ? reticle.frame : .null
+            if abs(frame.midX - point.x) < 30 && abs(frame.midY - point.y) < 30 { return (true, frame) }
+            if Date() >= deadline { return (false, frame) }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+    }
+
     // MARK: - 1: the HUD
 
     /// 1: 「第 10 天」 over today's date 「2026.01.10」 in the viewfinder's
@@ -119,13 +189,9 @@ final class CameraHUDUITests: XCTestCase {
         ]
         for (name, point) in points {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
-            XCTAssertTrue(reticle.waitForExistence(timeout: 3), "724-3 \(name) focuses")
-            let moved = NSPredicate { _, _ in
-                abs(reticle.frame.midX - point.x) < 30 && abs(reticle.frame.midY - point.y) < 30
-            }
-            let expectation = XCTNSPredicateExpectation(predicate: moved, object: nil)
-            XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 3), .completed,
-                           "724-3 the reticle is at \(name): \(reticle.frame) vs \(point)")
+            XCTAssertTrue(reticle.waitForExistence(timeout: patience), "724-3 \(name) focuses")
+            let landed = waitForReticle(at: point)
+            XCTAssertTrue(landed.arrived, "724-3 the reticle is at \(name): \(landed.frame) vs \(point)")
             XCTAssertFalse(element("stylePanel").exists, "724-3 \(name) opens no sheet")
         }
     }
@@ -139,7 +205,6 @@ final class CameraHUDUITests: XCTestCase {
     func test_724_6_hudClearsTheZoomControl() {
         launchCamera(extra: ["-UITestZoomPresets"])
         let round = app.buttons["zoomRoundButton"]
-        let two = app.buttons["zoomPreset-焦段 2 倍"]
         let shutter = app.buttons["快門"]
         for (index, label) in ["3:4", "1:1", "9:16"].enumerated() {
             if index > 0 { ratioButton.tap() }
@@ -153,21 +218,19 @@ final class CameraHUDUITests: XCTestCase {
             XCTAssertFalse(hud.frame.intersects(round.frame), "\(label) HUD \(hud.frame) clear of \(round.frame)")
             XCTAssertLessThan(round.frame.maxY, shutter.frame.minY, "\(label) zoom above the bottom row")
 
-            round.tap()
-            XCTAssertTrue(two.waitForExistence(timeout: 3), "\(label) the capsule opens")
-            Thread.sleep(forTimeInterval: 0.6)
-            let presets = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "zoomPreset-"))
+            let hudFrame = hud.frame
+            let presets = openZoomCapsule("\(label) the capsule opens")
+            shot("hud_\(label.replacingOccurrences(of: ":", with: "x"))_zoom_open")
             XCTAssertGreaterThanOrEqual(presets.count, 2, "\(label) the presets")
-            for preset in presets.allElementsBoundByIndex {
+            for preset in presets {
                 let frame = preset.frame
                 XCTAssertGreaterThan(frame.minX, picture.midX, "\(label) open: \(preset.identifier) in the right half")
                 XCTAssertTrue(picture.contains(frame), "\(label) open: \(preset.identifier) \(frame) in \(picture)")
-                XCTAssertFalse(hud.frame.intersects(frame), "\(label) open: HUD clear of \(preset.identifier)")
+                XCTAssertFalse(hudFrame.intersects(frame), "\(label) open: HUD clear of \(preset.identifier)")
             }
-            shot("hud_\(label.replacingOccurrences(of: ":", with: "x"))_zoom_open")
             // A tap on the picture closes the capsule (#541).
             viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-            XCTAssertTrue(round.waitForExistence(timeout: 3), "\(label) the capsule closes")
+            XCTAssertTrue(round.waitForExistence(timeout: patience), "\(label) the capsule closes")
         }
     }
 
@@ -182,7 +245,6 @@ final class CameraHUDUITests: XCTestCase {
         for (angle, name) in cases {
             launchCamera(extra: ["-UITestZoomPresets", "-UITestCaptureRotationAngle", angle])
             let round = app.buttons["zoomRoundButton"]
-            let two = app.buttons["zoomPreset-焦段 2 倍"]
             for (index, label) in ["3:4", "9:16"].enumerated() {
                 if index > 0 {
                     ratioButton.tap()
@@ -198,19 +260,17 @@ final class CameraHUDUITests: XCTestCase {
                 XCTAssertFalse(hud.frame.intersects(round.frame),
                                "\(name) \(label) HUD \(hud.frame) clear of zoom \(round.frame)")
 
-                round.tap()
-                XCTAssertTrue(two.waitForExistence(timeout: 3), "\(name) \(label) the capsule opens")
-                Thread.sleep(forTimeInterval: 0.6)
-                let presets = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "zoomPreset-"))
+                let hudFrame = hud.frame
+                let presets = openZoomCapsule("\(name) \(label) the capsule opens")
+                if label == "3:4" && name.hasPrefix("landscape") { shot("hud_3x4_zoom_open_\(name)") }
                 XCTAssertGreaterThanOrEqual(presets.count, 2, "\(name) \(label) the presets")
-                for preset in presets.allElementsBoundByIndex {
+                for preset in presets {
                     let frame = preset.frame
                     XCTAssertTrue(picture.contains(frame), "\(name) \(label) open: \(preset.identifier) \(frame) in \(picture)")
-                    XCTAssertFalse(hud.frame.intersects(frame), "\(name) \(label) open: HUD clear of \(preset.identifier)")
+                    XCTAssertFalse(hudFrame.intersects(frame), "\(name) \(label) open: HUD clear of \(preset.identifier)")
                 }
-                if label == "3:4" && name.hasPrefix("landscape") { shot("hud_3x4_zoom_open_\(name)") }
                 viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-                XCTAssertTrue(round.waitForExistence(timeout: 3), "\(name) \(label) the capsule closes")
+                XCTAssertTrue(round.waitForExistence(timeout: patience), "\(name) \(label) the capsule closes")
             }
             app.terminate()
         }
