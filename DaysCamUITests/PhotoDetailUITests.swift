@@ -306,4 +306,201 @@ final class PhotoDetailUITests: XCTestCase {
         XCTAssertTrue(element("photoDetailImage").waitForExistence(timeout: 5))
         waitForTitle(containing: "第 10 天")
     }
+
+    // MARK: - Zoom (#788)
+
+    private var image: XCUIElement { element("photoDetailImage") }
+
+    /// The middle of the photo's page, wherever the zoomed photo reaches.
+    private var pageCenter: XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    }
+
+    /// Waits until the photo is `factor` times `base` wide, within `tolerance`.
+    private func waitForWidth(_ factor: CGFloat, of base: CGFloat, tolerance: CGFloat = 0.1, _ message: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(6)
+        var width = image.frame.width
+        while abs(width / base - factor) > factor * tolerance, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.25)
+            width = image.frame.width
+        }
+        XCTAssertEqual(width / base, factor, accuracy: factor * tolerance,
+                       "\(message): width \(width), 1× \(base)", file: file, line: line)
+    }
+
+    /// The photo's page between the bars: a pinch on it starts and ends
+    /// inside the page, whatever the zoom.
+    private var zoomArea: XCUIElement { element("photoDetailZoomArea") }
+
+    /// Drags across the page `times` times, `left` or right.
+    private func dragAcross(left: Bool, times: Int = 3) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.85 : 0.15, dy: 0.5))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.15 : 0.85, dy: 0.5))
+        for _ in 0..<times {
+            from.press(forDuration: 0.05, thenDragTo: to)
+        }
+    }
+
+    /// #788-1: a pinch enlarges the photo, up to 4×; pinching in never leaves
+    /// it smaller than 1×.
+    func testPinchZoomsBetweenFitAndFourTimes() {
+        launchWall()
+        openViewer(cell: 4)
+        waitForTitle(containing: "第 10 天")
+        let fit = image.frame
+        image.pinch(withScale: 1.8, velocity: 2)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertGreaterThan(image.frame.width, fit.width * 1.2, "#788-1 larger than 1×: \(image.frame) from \(fit)")
+        XCTAssertLessThanOrEqual(image.frame.width, fit.width * 4.04, "#788-1 at most 4×")
+        zoomArea.pinch(withScale: 6, velocity: 6)
+        zoomArea.pinch(withScale: 6, velocity: 6)
+        waitForWidth(4, of: fit.width, tolerance: 0.02, "#788-1 the limit is 4×")
+        zoomArea.pinch(withScale: 0.25, velocity: -2)
+        zoomArea.pinch(withScale: 0.25, velocity: -2)
+        waitForWidth(1, of: fit.width, tolerance: 0.02, "#788-1 never smaller than 1×")
+        zoomArea.pinch(withScale: 0.3, velocity: -2)
+        waitForWidth(1, of: fit.width, tolerance: 0.02, "#788-1 a pinch in at 1× springs back")
+        XCTAssertEqual(image.frame.midX, fit.midX, accuracy: 1, "back where it was")
+        XCTAssertEqual(image.frame.midY, fit.midY, accuracy: 1, "back where it was")
+    }
+
+    /// #788-2: a double tap goes to 2×, another back to 1×.
+    func testDoubleTapZoomsToTwiceAndBack() {
+        launchWall()
+        openViewer(cell: 4)
+        waitForTitle(containing: "第 10 天")
+        let fit = image.frame
+        pageCenter.doubleTap()
+        waitForWidth(2, of: fit.width, "#788-2 a double tap is 2×")
+        XCTAssertEqual(image.frame.height / fit.height, 2, accuracy: 0.2, "#788-2 height too")
+        pageCenter.doubleTap()
+        waitForWidth(1, of: fit.width, tolerance: 0.02, "#788-2 another goes back to 1×")
+    }
+
+    /// #788-3: at 1× a swipe pages; zoomed, a drag moves the photo up to its
+    /// edge and the page stays.
+    func testZoomedDragMovesThePhotoWithoutPaging() {
+        launchWall()
+        openViewer(cell: 1)
+        waitForTitle(containing: "第 7 天")
+        element("photoDetail").swipeLeft()
+        waitForTitle(containing: "第 8 天")
+        let fit = image.frame
+        pageCenter.doubleTap()
+        waitForWidth(2, of: fit.width, "zoomed")
+        let before = image.frame
+        dragAcross(left: true)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(title.contains("第 8 天"), "#788-3 dragging left does not page: \(title)")
+        XCTAssertLessThan(image.frame.minX, before.minX - 20, "#788-3 the photo moved: \(image.frame) from \(before)")
+        XCTAssertEqual(image.frame.maxX, fit.maxX, accuracy: 1, "its right edge stops at the page's")
+        dragAcross(left: false, times: 4)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(title.contains("第 8 天"), "#788-3 dragging right does not page: \(title)")
+        XCTAssertEqual(image.frame.minX, fit.minX, accuracy: 1, "its left edge stops at the page's")
+        // Back at 1× the swipe pages again.
+        pageCenter.doubleTap()
+        waitForWidth(1, of: fit.width, tolerance: 0.02, "1× again")
+        element("photoDetail").swipeLeft()
+        waitForTitle(containing: "第 9 天")
+        element("photoDetail").swipeRight()
+        waitForTitle(containing: "第 8 天")
+    }
+
+    /// #788-4: a page left while zoomed is at 1× when it shows again. A zoomed
+    /// photo cannot be swiped away (#788-3), so the page is left through the
+    /// wall; paging away at 1× and back keeps 1× too.
+    func testZoomIsGoneAfterLeavingThePage() {
+        launchWall()
+        openViewer(cell: 2)
+        waitForTitle(containing: "第 8 天")
+        let fit = image.frame
+        pageCenter.doubleTap()
+        waitForWidth(2, of: fit.width, "zoomed")
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        XCTAssertTrue(cell(2).waitForExistence(timeout: 5))
+        openViewer(cell: 2)
+        waitForTitle(containing: "第 8 天")
+        waitForWidth(1, of: fit.width, tolerance: 0.02, "#788-4 1× after leaving the viewer")
+        // Zoomed and back by double tap, then to the next page and back.
+        pageCenter.doubleTap()
+        waitForWidth(2, of: fit.width, "zoomed")
+        pageCenter.doubleTap()
+        waitForWidth(1, of: fit.width, tolerance: 0.02, "1×")
+        element("photoDetail").swipeLeft()
+        waitForTitle(containing: "第 9 天")
+        waitForWidth(1, of: fit.width, tolerance: 0.02, "#788-4 the next page is at 1×")
+        element("photoDetail").swipeRight()
+        waitForTitle(containing: "第 8 天")
+        waitForWidth(1, of: fit.width, tolerance: 0.02, "#788-4 1× after paging back")
+    }
+
+    /// #788-5: zoomed, 匯出 still opens the export sheet and 刪除 the dialog,
+    /// and the photo stays clear of the bars.
+    func testBottomBarStillWorksWhileZoomed() {
+        launchWall()
+        openViewer(cell: 4)
+        waitForTitle(containing: "第 10 天")
+        let fit = image.frame
+        pageCenter.doubleTap()
+        waitForWidth(2, of: fit.width, "zoomed")
+        let export = element("photoDetailExportButton")
+        let delete = element("photoDetailDeleteButton")
+        XCTAssertTrue(export.isEnabled && delete.isEnabled, "#788-5 both on")
+        XCTAssertTrue(app.frame.contains(export.frame) && app.frame.contains(delete.frame), "#788-5 in view")
+        shot("788-5-zoomed-bars")
+        export.tap()
+        XCTAssertTrue(element("batchExportSheet").waitForExistence(timeout: 5), "#788-5 匯出 opens the sheet")
+        waitForLabel(element("batchExportPreview"), containing: "第 10 天")
+        element("batchExportCancelButton").tap()
+        XCTAssertTrue(export.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        openRemoveOrDeleteDialog()
+        XCTAssertTrue(app.buttons["從「我的相簿」移除"].exists, "#788-5 刪除 asks remove-or-delete")
+        app.buttons.matching(identifier: "removeFromRecordButton").firstMatch.tap()
+        XCTAssertTrue(element("photoWall").waitForExistence(timeout: 5), "#788-5 the last photo is removed as before")
+        XCTAssertFalse(cell(4).exists)
+    }
+
+    /// #788-7: a portrait and a landscape photo at 1×, after a double tap and
+    /// at the limit, for the B′ screenshots.
+    func testScreenshotsOfZoomStates() {
+        launchWall(mixedAspects: true)
+        for (index, name, day) in [(4, "portrait", "第 10 天"), (3, "landscape", "第 9 天")] {
+            openViewer(cell: index)
+            waitForTitle(containing: day)
+            let fit = image.frame
+            XCTAssertEqual(fit.height > fit.width, name == "portrait", "\(name) photo \(fit)")
+            XCTAssertTrue(app.frame.contains(fit), "the whole photo shows at 1×")
+            Thread.sleep(forTimeInterval: 1.5)
+            shot("788-7-\(name)-1-fit")
+            // On the overlay at the photo's bottom right, so the shot shows
+            // it enlarged.
+            image.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.92)).doubleTap()
+            waitForWidth(2, of: fit.width, "\(name) 2×")
+            let page = zoomArea.frame
+            XCTAssertEqual(image.frame.maxX, page.maxX, accuracy: 1, "\(name) 2× shows the photo's right edge")
+            XCTAssertLessThanOrEqual(image.frame.maxY, page.maxY + 1, "\(name) 2× shows the photo's bottom edge")
+            Thread.sleep(forTimeInterval: 1.5)
+            shot("788-7-\(name)-2-doubletap")
+            zoomArea.pinch(withScale: 6, velocity: 6)
+            zoomArea.pinch(withScale: 6, velocity: 6)
+            waitForWidth(4, of: fit.width, tolerance: 0.02, "\(name) 4×")
+            // To the bottom right corner, where the overlay is.
+            dragAcross(left: true, times: 5)
+            let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            for _ in 0..<5 { low.press(forDuration: 0.05, thenDragTo: high) }
+            Thread.sleep(forTimeInterval: 0.5)
+            XCTAssertEqual(image.frame.maxX, page.maxX, accuracy: 1, "\(name) 4× shows the photo's right edge")
+            XCTAssertEqual(image.frame.maxY, page.maxY, accuracy: 1, "\(name) 4× shows the photo's bottom edge")
+            XCTAssertTrue(title.contains(day), "still the same page: \(title)")
+            Thread.sleep(forTimeInterval: 1.5)
+            shot("788-7-\(name)-3-max")
+            XCTAssertTrue(app.frame.contains(element("photoDetailExportButton").frame), "the bar stays")
+            app.navigationBars.firstMatch.buttons.firstMatch.tap()
+            XCTAssertTrue(cell(index).waitForExistence(timeout: 5))
+        }
+    }
 }
