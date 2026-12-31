@@ -162,43 +162,51 @@ struct PhotoDetailView: View {
     }
 }
 
-/// One page: the photo, marked with the record's overlay (FR-18.2, #745).
+/// One page: the photo, marked with the record's overlay (FR-18.2, #745),
+/// which can be pinched, double-tapped and dragged (#788).
 private struct PhotoDetailPage: View {
     @ObservedObject var model: PhotoDetailModel
     let photo: RecordPhoto
 
     @State private var image: UIImage?
+    /// How many times the page's pixels the image is loaded at: more than 1
+    /// once a zoom has settled, so the enlarged photo stays sharp.
+    @State private var detailScale = PhotoZoom.minimumScale
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// What the image depends on; a change reloads it.
     private struct Key: Equatable {
         let photoID: String
         let profile: CameraProfile?
         let size: CGSize
+        let detailScale: CGFloat
     }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityIdentifier("photoDetailImage")
+                    // The whole marked image zooms, its overlay with it.
+                    ZoomableImageView(image: image,
+                                      isCurrent: model.selectedID == photo.id,
+                                      reducesMotion: reduceMotion) { scale in
+                        detailScale = PhotoZoom.detailScale(for: scale)
+                    }
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .task(id: Key(photoID: photo.id, profile: model.profile, size: proxy.size)) {
-                let pixels = CGSize(width: proxy.size.width * displayScale,
-                                    height: proxy.size.height * displayScale)
+            .task(id: Key(photoID: photo.id, profile: model.profile, size: proxy.size, detailScale: detailScale)) {
+                // The library gives at most the original's own pixels.
+                let pixels = CGSize(width: proxy.size.width * displayScale * detailScale,
+                                    height: proxy.size.height * displayScale * detailScale)
                 guard pixels.width > 0, pixels.height > 0 else { return }
                 // The original shows until the baked one is ready.
                 if image == nil,
                    let plain = await model.plainImage(for: photo, targetSize: pixels) {
                     image = plain
                 }
-                if let loaded = await model.pageImage(for: photo, targetSize: pixels) {
+                if let loaded = await model.pageImage(for: photo, targetSize: pixels), !Task.isCancelled {
                     image = loaded
                 }
             }
