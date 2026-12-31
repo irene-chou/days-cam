@@ -42,7 +42,7 @@ struct FontListView: View {
                     Text(title)
                         .font(.system(size: 11, weight: .bold))
                         .tracking(0.6)
-                        .foregroundColor(CameraTheme.inkTertiary)
+                        .foregroundColor(CameraTheme.inkSecondary)
                         .padding(.horizontal, 2)
                         .padding(.top, 14)
                         .padding(.bottom, 6)
@@ -325,7 +325,7 @@ struct FontListView: View {
             FontPreviewImage(fontID: cell.fontID,
                              accessibilityName: cell.name,
                              maxHeight: nil,
-                             tint: cell.isSelected ? CameraTheme.ink : CameraTheme.inkTertiary)
+                             tint: cell.isSelected ? CameraTheme.ink : CameraTheme.inkSecondary)
                 .padding(.vertical, 8)
         }
     }
