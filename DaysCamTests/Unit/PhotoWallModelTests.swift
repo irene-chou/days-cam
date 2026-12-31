@@ -1352,6 +1352,27 @@ extension PhotoWallModelTests {
         XCTAssertNil(model.errorMessage, "3")
     }
 
+    /// 7: "繼續" stays busy from the tap, through the system prompt, until
+    /// the albums made after full access are done.
+    func test_805_7_introStaysBusyThroughTheAlbumBackfill() async throws {
+        let (store, profile) = try makeStore()
+        let library = FakeRecordAlbumLibrary(status: .notDetermined)
+        let latch = AlbumCreationLatch()
+        let model = PhotoWallModel(profileID: profile.id, store: store, library: library, calendar: calendar,
+                                   todayText: { _ in "" }, backfillAlbums: { await latch.hold() })
+        XCTAssertFalse(model.isRequestingAccess)
+
+        let continuing = Task { await model.continueFromIntro() }
+        try await latch.waitUntilHolding()
+        XCTAssertTrue(model.isRequestingAccess, "7 busy while the albums are made")
+        XCTAssertEqual(model.content, .permissionIntro, "7 the intro is still up")
+        latch.release()
+        await continuing.value
+
+        XCTAssertFalse(model.isRequestingAccess, "7")
+        XCTAssertEqual(model.content, .empty, "7")
+    }
+
     private func gatedSelection(ticking ids: [String]) throws -> (PhotoWallModel, GatedAlbumLibrary) {
         let (store, profile) = try makeStore(albumIdentifier: "album")
         let library = GatedAlbumLibrary(base: fiveJanuaryPhotos())
