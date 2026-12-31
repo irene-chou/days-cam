@@ -484,7 +484,7 @@ final class PhotoWallUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.tap()
         XCTAssertEqual(toggle.value as? String, "0")
-        element("stylePanelDoneButton").tap()
+        element("exportCloseButton").tap()
         XCTAssertTrue(element("comparisonSheet").waitForExistence(timeout: 5), "9 back on the sheet")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: shown, object: hide)], timeout: 5),
                        .completed, "9 the record now hides the text")

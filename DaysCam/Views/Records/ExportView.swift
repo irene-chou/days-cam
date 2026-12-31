@@ -3,11 +3,12 @@ import SwiftUI
 /// The 文字樣式 page of one photo (PRD 2.0 FR-19, D8 ④): the page that used
 /// to be the export page, now only styling; nothing is exported here.
 ///
-/// Top bar `xmark`｜紀錄名 (back to where the page opened from); a preview
+/// Top bar 收起 (`chevron.down`)｜紀錄名: the page's one way out, back to
+/// where it opened from; changes are saved as they are made (#787). A preview
 /// about 52% of the width at the photo's own aspect ratio, with the record's
 /// overlay drawn by the same `OverlayTextView`／`FilmDateStampView` the bake
 /// matches; below it the camera's 文字樣式 sheet (`StylePanelSheet`, #718),
-/// always open, whose checkmark also goes back.
+/// always open.
 /// The output-form switch (疊字／拍立得) is not drawn in the first phase: there
 /// is only one form (§2.4).
 struct ExportView: View {
@@ -56,8 +57,7 @@ struct ExportView: View {
                 StylePanelSheet(model: model,
                                 contentHeight: contentHeight,
                                 tabBarHeight: tabBarHeight,
-                                note: Self.note,
-                                onDone: { dismiss() })
+                                note: Self.note)
                     .frame(height: contentHeight + sheetChrome)
             }
         }
@@ -92,22 +92,21 @@ struct ExportView: View {
 
     // MARK: - Header (FR-19.1)
 
-    /// `xmark` and the record's name; 文字樣式 and the checkmark are the
-    /// sheet's (#718).
+    /// 收起 and the record's name; the title 文字樣式 is the sheet's (#718).
     private var header: some View {
         HStack {
             Button {
                 dismiss()
             } label: {
-                Image(systemName: "xmark")
+                Image(systemName: "chevron.down")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(CameraTheme.ink)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("取消")
-            .accessibilityIdentifier("exportCancelButton")
+            .accessibilityLabel("收起")
+            .accessibilityIdentifier("exportCloseButton")
             Spacer()
         }
         // The name stays centered, clear of the key, and never takes its taps.
