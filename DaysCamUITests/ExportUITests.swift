@@ -14,8 +14,9 @@ final class ExportUITests: XCTestCase {
 
     /// Seeds one record starting 2026-01-01, then launches on 2026-01-10 with
     /// five photos, one per day ending that day; with `opensExport` the newest
-    /// one's export page is up at launch.
-    private func launch(opensExport: Bool = true, portrait: Bool = false) {
+    /// one's export page is up at launch. `photos` and `arguments` change the
+    /// number of photos and add launch arguments (#802).
+    private func launch(opensExport: Bool = true, portrait: Bool = false, photos: Int = 5, arguments: [String] = []) {
         let profiles = UUID().uuidString
         let seeding = XCUIApplication()
         seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
@@ -26,7 +27,7 @@ final class ExportUITests: XCTestCase {
 
         app = XCUIApplication()
         app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
-                                "-UITestRecordPhotos", "5", "-UITestBindAlbum", "-UITestLongToast"]
+                                "-UITestRecordPhotos", "\(photos)", "-UITestBindAlbum", "-UITestLongToast"] + arguments
         if opensExport { app.launchArguments.append("-UITestOpenExport") }
         // The newest photo is then 3:4 portrait, as on D-7 screen 4.
         if portrait { app.launchArguments.append("-UITestMixedAspects") }
@@ -122,7 +123,7 @@ final class ExportUITests: XCTestCase {
         XCTAssertTrue(element("photoDetailExportButton").isEnabled)
     }
 
-    // MARK: - 收起 is the page's one way out (#787)
+    // MARK: - 收起 is the page's one key out (#787)
 
     /// Waits for the style page to be gone and the viewer to be back.
     private func assertClosedOnTheViewer(file: StaticString = #filePath, line: UInt = #line) {
@@ -222,6 +223,232 @@ final class ExportUITests: XCTestCase {
         XCTAssertTrue(app.buttons["layerRowFilmDate"].waitForExistence(timeout: 5), "reopens on the layer list")
         XCTAssertEqual(film.value as? String, "1", "the layer stayed on")
         XCTAssertEqual(app.buttons["layerRowFilmDate"].label, "底片日期，右上角", "the corner was kept")
+    }
+
+    // MARK: - Tap the blank space or drag down to close (#802)
+
+    /// A point in the blank space beside the preview, level with its middle:
+    /// on its left, or on its right.
+    private func blankPoint(left: Bool = true, file: StaticString = #filePath, line: UInt = #line) -> XCUICoordinate {
+        let preview = element("exportPreview")
+        XCTAssertTrue(preview.waitForExistence(timeout: 5), file: file, line: line)
+        let area = element("exportDismissArea")
+        XCTAssertTrue(area.waitForExistence(timeout: 5), "the blank space has its identifier", file: file, line: line)
+        let frame = preview.frame
+        let x = left ? frame.minX / 2 : (frame.maxX + app.frame.maxX) / 2
+        let point = CGPoint(x: x, y: frame.midY)
+        XCTAssertTrue(area.frame.contains(point), "\(point) in \(area.frame)", file: file, line: line)
+        XCTAssertFalse(frame.contains(point), "\(point) off the preview \(frame)", file: file, line: line)
+        XCTAssertGreaterThan(point.y, element("exportCloseButton").frame.maxY, "below 收起", file: file, line: line)
+        XCTAssertLessThan(point.y, element("stylePanel").frame.minY, "above the sheet", file: file, line: line)
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y))
+    }
+
+    /// The middle of the sheet's title.
+    private func titlePoint(file: StaticString = #filePath, line: UInt = #line) -> XCUICoordinate {
+        let title = element("stylePanelTitle")
+        XCTAssertTrue(title.waitForExistence(timeout: 5), file: file, line: line)
+        return title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    }
+
+    /// Drags from `start` by (`dx`, `dy`) points, slowly, and lets go.
+    private func drag(from start: XCUICoordinate, dx: CGFloat = 0, dy: CGFloat) {
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    /// Asserts the style page is still up a moment after a gesture.
+    private func assertStillOpen(_ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(element("exportView").exists, message, file: file, line: line)
+        XCTAssertTrue(element("stylePanel").exists, message, file: file, line: line)
+    }
+
+    /// Waits for the style page to be gone and `identifier` to be up.
+    private func assertClosed(backOn identifier: String, file: StaticString = #filePath, line: UInt = #line) {
+        waitUntilGone(element("exportView"), file: file, line: line)
+        XCTAssertTrue(element(identifier).waitForExistence(timeout: 5), "back on \(identifier)", file: file, line: line)
+    }
+
+    /// 802-1, 9: on the layer list a tap on the blank space left of the
+    /// preview closes the page, and so does one on its right; the viewer is
+    /// back, and its 文字樣式 key opens the page again.
+    func test_802_1_tapOnTheBlankSpaceClosesThePage() {
+        launch()
+        XCTAssertTrue(app.buttons["layerRowOverlay"].waitForExistence(timeout: 5), "on the layer list")
+        blankPoint(left: true).tap()
+        assertClosedOnTheViewer()
+        XCTAssertFalse(element("exportToast").exists, "nothing was exported")
+
+        reopenStylePage()
+        blankPoint(left: false).tap()
+        assertClosedOnTheViewer()
+    }
+
+    /// 802-2: a change made before the tap on the blank space is kept.
+    func test_802_2_tapOnTheBlankSpaceKeepsAChange() {
+        launch()
+        let toggle = app.switches["layerToggleOverlay"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "1", "the harness turned 疊字 on")
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        blankPoint().tap()
+        assertClosedOnTheViewer()
+
+        reopenStylePage()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0", "the change was kept")
+    }
+
+    /// 802-3: the preview is not blank space: a tap on it, or a drag down
+    /// that starts on it (off the text), leaves the page up. Dragging the
+    /// text is `testDragOnPreviewMovesAndKeepsThePosition`.
+    func test_802_3_tapOrDragOnThePreviewKeepsThePage() {
+        launch(portrait: true)
+        let preview = element("exportPreview")
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(draggableText.waitForExistence(timeout: 5))
+        // A corner of the preview the text is not on.
+        let textIsLow = draggableText.frame.midY > preview.frame.midY
+        let spot = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: textIsLow ? 0.12 : 0.88))
+        let spotPoint = spot.screenPoint
+        XCTAssertFalse(draggableText.frame.contains(spotPoint), "\(spotPoint) off the text \(draggableText.frame)")
+        spot.tap()
+        assertStillOpen("3 a tap on the preview does not close")
+        let top = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: textIsLow ? 0.08 : 0.5))
+        XCTAssertFalse(draggableText.frame.contains(top.screenPoint))
+        drag(from: top, dy: 100)
+        assertStillOpen("3 a drag down on the preview does not close")
+    }
+
+    /// 802-4, 5: a drag down past 60pt closes the page, from the blank space
+    /// and from the sheet's title.
+    func test_802_4_5_dragDownFromTheBlankSpaceOrTheTitleClosesThePage() {
+        launch()
+        drag(from: blankPoint(), dy: 90)
+        assertClosedOnTheViewer()
+
+        reopenStylePage()
+        XCTAssertEqual(element("stylePanelTitle").label, "文字樣式")
+        drag(from: titlePoint(), dy: 90)
+        assertClosedOnTheViewer()
+    }
+
+    /// 802-7: on a layer's page the tap and the drags leave the whole page,
+    /// not just the layer, and keep the change; the back key still goes to
+    /// the layer list.
+    func test_802_7_layerPageClosesTheWholePageAndKeepsTheChange() {
+        launch()
+        let film = app.switches["layerToggleFilmDate"]
+        XCTAssertTrue(film.waitForExistence(timeout: 5))
+        film.tap()
+        XCTAssertEqual(film.value as? String, "1")
+        let corner = app.buttons["filmDateCorner_topTrailing"]
+        XCTAssertTrue(app.openLayer("layerRowFilmDate", expecting: corner))
+        corner.tap()
+        XCTAssertTrue(corner.isSelected, "右上 picked")
+        blankPoint().tap()
+        assertClosedOnTheViewer()
+
+        reopenStylePage()
+        XCTAssertTrue(app.buttons["layerRowFilmDate"].waitForExistence(timeout: 5), "reopens on the layer list")
+        XCTAssertEqual(film.value as? String, "1", "the layer stayed on")
+        XCTAssertEqual(app.buttons["layerRowFilmDate"].label, "底片日期，右上角", "the corner was kept")
+
+        // A drag down from the blank space, on a layer's page.
+        let bottomLeading = app.buttons["filmDateCorner_bottomLeading"]
+        XCTAssertTrue(app.openLayer("layerRowFilmDate", expecting: bottomLeading))
+        bottomLeading.tap()
+        XCTAssertTrue(bottomLeading.isSelected, "左下 picked")
+        drag(from: blankPoint(), dy: 90)
+        assertClosedOnTheViewer()
+
+        reopenStylePage()
+        XCTAssertTrue(app.buttons["layerRowFilmDate"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["layerRowFilmDate"].label, "底片日期，左下角", "the corner was kept")
+
+        // The back key, beside the title that takes the drag, still works.
+        XCTAssertTrue(app.openLayer("layerRowOverlay", expecting: app.buttons["樣式"]))
+        XCTAssertTrue(element("stylePanelTitle").label.contains("疊字"), element("stylePanelTitle").label)
+        XCTAssertTrue(app.backToLayerList(), "the back key goes to the layer list")
+        XCTAssertTrue(element("exportView").exists, "the page stays up")
+        XCTAssertEqual(element("stylePanelTitle").label, "文字樣式")
+
+        // A drag down from a layer page's title.
+        XCTAssertTrue(app.openLayer("layerRowOverlay", expecting: app.buttons["樣式"]))
+        drag(from: titlePoint(), dy: 90)
+        assertClosedOnTheViewer()
+        reopenStylePage()
+        XCTAssertTrue(app.buttons["layerRowOverlay"].waitForExistence(timeout: 5), "reopens on the layer list")
+    }
+
+    /// 802-8: a drag down short of 60pt, a sideways drag, one more sideways
+    /// than down and a drag up all leave the page, from the blank space and
+    /// from the title.
+    func test_802_8_shortOrSidewaysDragKeepsThePage() {
+        launch()
+        let blank = blankPoint()
+        drag(from: blank, dy: 40)
+        assertStillOpen("8 40pt down from the blank space")
+        drag(from: blank, dx: 140, dy: 0)
+        assertStillOpen("8 sideways from the blank space")
+        drag(from: blank, dx: 140, dy: 80)
+        assertStillOpen("8 more sideways than down")
+        drag(from: blank, dy: -90)
+        assertStillOpen("8 up from the blank space")
+        let title = titlePoint()
+        drag(from: title, dy: 40)
+        assertStillOpen("8 40pt down from the title")
+        drag(from: title, dx: 120, dy: 0)
+        assertStillOpen("8 sideways from the title")
+        XCTAssertEqual(element("stylePanelTitle").label, "文字樣式", "still the layer list")
+        // The same start does close once the drag is long enough.
+        drag(from: blank, dy: 90)
+        assertClosedOnTheViewer()
+    }
+
+    /// 802-9: opened from the comparison sheet's 調整文字樣式, a tap on the
+    /// blank space comes back to the comparison sheet.
+    func test_802_9_tapOnTheBlankSpaceComesBackToTheComparisonSheet() {
+        launch(opensExport: false, photos: 10, arguments: ["-dayscam.comparison.collapsed", "NO"])
+        let banner = element("comparisonBannerOpen")
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        banner.tap()
+        let style = element("comparisonStyleLink")
+        XCTAssertTrue(style.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.activityIndicators["對比圖產生中"].waitForNonExistence(timeout: 10))
+        style.tap()
+        XCTAssertTrue(element("exportView").waitForExistence(timeout: 5))
+        blankPoint().tap()
+        assertClosed(backOn: "comparisonSheet")
+        XCTAssertTrue(element("comparisonStyleLink").exists, "the sheet is still up")
+    }
+
+    /// 802-9: opened from the batch export sheet's 調整文字樣式, a drag down
+    /// from the blank space comes back to that sheet; opened again, a drag
+    /// down from the title does too.
+    func test_802_9_dragDownComesBackToTheBatchExportSheet() {
+        launch(opensExport: false)
+        XCTAssertTrue(element("wallSelectButton").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("photoCell").waitForExistence(timeout: 5))
+        element("wallSelectButton").tap()
+        XCTAssertTrue(element("wallSelectAllButton").waitForExistence(timeout: 5))
+        element("wallSelectAllButton").tap()
+        element("wallExportButton").tap()
+        XCTAssertTrue(element("batchExportSheet").waitForExistence(timeout: 5))
+        let link = element("batchExportStyleLink")
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        XCTAssertTrue(element("exportView").waitForExistence(timeout: 5))
+        drag(from: blankPoint(), dy: 90)
+        assertClosed(backOn: "batchExportSheet")
+        XCTAssertTrue(element("batchExportTitle").label.contains("匯出 5 張新照片"), element("batchExportTitle").label)
+
+        link.tap()
+        XCTAssertTrue(element("exportView").waitForExistence(timeout: 5))
+        drag(from: titlePoint(), dy: 90)
+        assertClosed(backOn: "batchExportSheet")
     }
 
     /// #679-3, 4: 匯出 opens the export sheet for this one photo; its 匯出

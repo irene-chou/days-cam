@@ -3,8 +3,10 @@ import SwiftUI
 /// The 文字樣式 page of one photo (PRD 2.0 FR-19, D8 ④): the page that used
 /// to be the export page, now only styling; nothing is exported here.
 ///
-/// Top bar 收起 (`chevron.down`)｜紀錄名: the page's one way out, back to
-/// where it opened from; changes are saved as they are made (#787). A preview
+/// Top bar 收起 (`chevron.down`)｜紀錄名: the way out, back to where it
+/// opened from; changes are saved as they are made (#787). A tap on the blank
+/// space above the sheet (not on the preview), or a drag down from there or
+/// from the sheet's title row, does the same as 收起 (#802). A preview
 /// about 52% of the width at the photo's own aspect ratio, with the record's
 /// overlay drawn by the same `OverlayTextView`／`FilmDateStampView` the bake
 /// matches; below it the camera's 文字樣式 sheet (`StylePanelSheet`, #718),
@@ -46,24 +48,30 @@ struct ExportView: View {
                 - Self.previewTopPadding - Self.previewBottomPadding - sheetChrome
             let contentHeight = max(0, min(room, Self.maxPanelContentHeight))
             VStack(spacing: 0) {
-                header
-                // Space the sheet does not need goes around the preview, so
-                // the panel keeps the camera's height (the 樣式 tab centers
-                // its pages in it).
-                preview(size: previewSize)
-                    .padding(.top, Self.previewTopPadding)
-                    .padding(.bottom, Self.previewBottomPadding)
-                    .frame(maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    header
+                    // Space the sheet does not need goes around the preview,
+                    // so the panel keeps the camera's height (the 樣式 tab
+                    // centers its pages in it).
+                    preview(size: previewSize)
+                        .padding(.top, Self.previewTopPadding)
+                        .padding(.bottom, Self.previewBottomPadding)
+                        .frame(maxHeight: .infinity)
+                }
+                .background(dismissArea)
                 StylePanelSheet(model: model,
                                 contentHeight: contentHeight,
                                 tabBarHeight: tabBarHeight,
-                                note: Self.note)
+                                note: Self.note,
+                                onDismissDrag: { dismiss() })
                     .frame(height: contentHeight + sheetChrome)
             }
         }
         .background(CameraTheme.background.ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("exportView")
+        // VoiceOver's two-finger scrub closes the page, as 收起 does (#802).
+        .accessibilityAction(.escape) { dismiss() }
         .preferredColorScheme(.light)
         .task(id: displayScale) {
             let side = UIScreen.main.bounds.width * Self.previewWidthRatio * displayScale * 2
@@ -88,6 +96,25 @@ struct ExportView: View {
             width = height * aspect
         }
         return CGSize(width: width.rounded(), height: height.rounded())
+    }
+
+    // MARK: - Blank space (#802)
+
+    /// Everything above the sheet, behind 收起 and the preview: a tap, or a
+    /// drag down past `StylePageDismissDrag.minimumDownwardTravel`, closes
+    /// the page as 收起 does. 收起 and the preview sit in front and keep their
+    /// own touches; it draws nothing.
+    private var dismissArea: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { dismiss() }
+            .gesture(StylePageDismissDrag.gesture { dismiss() })
+            .ignoresSafeArea(edges: [.top, .horizontal])
+            // Not for VoiceOver (it has 收起 and the escape action); UI tests
+            // still find it by identifier.
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(true)
+            .accessibilityIdentifier("exportDismissArea")
     }
 
     // MARK: - Header (FR-19.1)
