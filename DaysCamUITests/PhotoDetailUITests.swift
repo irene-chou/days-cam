@@ -277,7 +277,7 @@ final class PhotoDetailUITests: XCTestCase {
     }
 
     /// #745-2: 文字樣式 opens the style page; its layer list holds the 疊字
-    /// switch; the checkmark returns to the same photo.
+    /// switch; 收起 (#787) returns to the same photo.
     func testStyleButtonOpensTheStylePage() {
         launchWall()
         openViewer(cell: 4)
@@ -287,7 +287,7 @@ final class PhotoDetailUITests: XCTestCase {
         XCTAssertTrue(app.switches["layerToggleOverlay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.switches["layerToggleFilmDate"].exists)
         shot("pr745-style-page")
-        element("stylePanelDoneButton").tap()
+        element("exportCloseButton").tap()
         XCTAssertTrue(element("photoDetail").waitForExistence(timeout: 5))
         waitForTitle(containing: "第 10 天")
     }
@@ -302,7 +302,7 @@ final class PhotoDetailUITests: XCTestCase {
         XCTAssertEqual(toggle.value as? String, "1", "the harness turned 疊字 on")
         toggle.tap()
         XCTAssertEqual(toggle.value as? String, "0")
-        element("stylePanelDoneButton").tap()
+        element("exportCloseButton").tap()
         XCTAssertTrue(element("photoDetailImage").waitForExistence(timeout: 5))
         waitForTitle(containing: "第 10 天")
     }

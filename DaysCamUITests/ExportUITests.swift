@@ -67,8 +67,8 @@ final class ExportUITests: XCTestCase {
     /// 11: the page's parts are where D-7 screen 4 has them, on 樣式 and 內容.
     func testLayoutMatchesTheDesign() {
         launch(portrait: true)
-        // The camera's sheet (#718): 文字樣式 and the checkmark are its; the
-        // top bar keeps xmark and the record's name.
+        // The camera's sheet (#718): the title 文字樣式 is its; the top bar
+        // keeps 收起 (#787) and the record's name.
         let title = element("stylePanelTitle")
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.label, "文字樣式")
@@ -82,7 +82,7 @@ final class ExportUITests: XCTestCase {
         XCTAssertEqual(preview.frame.width / app.frame.width, 0.52, accuracy: 0.02, "about 52% of the width")
         XCTAssertEqual(preview.frame.height / preview.frame.width, 4.0 / 3.0, accuracy: 0.03, "the photo's 3:4")
         XCTAssertTrue(app.staticTexts["改動直接存到這本相簿，回檢視頁再匯出"].exists)
-        XCTAssertTrue(element("stylePanelDoneButton").isEnabled)
+        XCTAssertTrue(element("exportCloseButton").isEnabled)
         XCTAssertFalse(app.buttons["panelCollapseButton"].exists, "the panel stays open here")
 
         // The layer list is first (#718); 疊字 pushes the tabs.
@@ -94,7 +94,7 @@ final class ExportUITests: XCTestCase {
         XCTAssertTrue(app.buttons["樣式"].isSelected)
         Thread.sleep(forTimeInterval: 2)
         assertOnScreen(preview, "preview in view")
-        assertOnScreen(element("stylePanelDoneButton"), "checkmark in view")
+        assertOnScreen(element("exportCloseButton"), "收起 in view")
         assertOnScreen(app.buttons["內容"], "segmented row in view")
         shot("style")
 
@@ -106,11 +106,11 @@ final class ExportUITests: XCTestCase {
         shot("content")
     }
 
-    /// 11: the checkmark is done: the viewer is back, nothing was exported
-    /// (no toast, no alert).
-    func testCheckmarkReturnsToViewerWithoutExporting() {
+    /// 11: 收起 (#787, formerly the checkmark) is done: the viewer is back,
+    /// nothing was exported (no toast, no alert).
+    func testCloseReturnsToViewerWithoutExporting() {
         launch()
-        let confirm = element("stylePanelDoneButton")
+        let confirm = element("exportCloseButton")
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(element("photoDetail").waitForExistence(timeout: 5), "back on the viewer")
@@ -120,6 +120,108 @@ final class ExportUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: 5), .completed, "the style page closed")
         XCTAssertFalse(element("exportToast").exists, "nothing was exported")
         XCTAssertTrue(element("photoDetailExportButton").isEnabled)
+    }
+
+    // MARK: - 收起 is the page's one way out (#787)
+
+    /// Waits for the style page to be gone and the viewer to be back.
+    private func assertClosedOnTheViewer(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element("photoDetail").waitForExistence(timeout: 5), "back on the viewer", file: file, line: line)
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                               object: element("exportView"))
+        XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: 5), .completed, "the style page closed",
+                       file: file, line: line)
+    }
+
+    /// Reopens the style page from the viewer's 文字樣式 key.
+    private func reopenStylePage() {
+        let style = element("photoDetailStyleButton")
+        XCTAssertTrue(style.waitForExistence(timeout: 5))
+        style.tap()
+        XCTAssertTrue(element("exportView").waitForExistence(timeout: 5))
+    }
+
+    /// 787-1, 4, 6: one key closes the page, 收起 at the top left, at least
+    /// 44pt each way; the checkmark and the old `exportCancelButton` are
+    /// gone, on the layer list and on a layer's page.
+    func test_787_1_4_collapseIsTheOnlyCloseKey() {
+        launch(portrait: true)
+        let close = element("exportCloseButton")
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertEqual(close.label, "收起")
+        XCTAssertEqual(close.elementType, .button)
+        XCTAssertGreaterThanOrEqual(close.frame.width, 44, "\(close.frame)")
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44, "\(close.frame)")
+        XCTAssertLessThan(close.frame.midX, app.frame.width / 4, "top left: \(close.frame)")
+        XCTAssertFalse(element("stylePanelDoneButton").exists)
+        XCTAssertFalse(element("exportCancelButton").exists)
+        XCTAssertFalse(app.buttons["完成"].exists, "no checkmark")
+        XCTAssertFalse(app.buttons["取消"].exists, "no cancel")
+        XCTAssertEqual(element("stylePanelTitle").label, "文字樣式")
+        XCTAssertTrue(app.buttons["layerRowOverlay"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
+        assertOnScreen(close, "收起 in view")
+        assertOnScreen(element("stylePanelTitle"), "title in view")
+        assertOnScreen(element("stylePanelNote"), "note in view")
+        shot("787_6_layer_list")
+
+        XCTAssertTrue(app.openLayer("layerRowOverlay", expecting: app.buttons["樣式"]))
+        XCTAssertTrue(app.buttons["panelBackButton"].exists)
+        XCTAssertEqual(close.label, "收起")
+        XCTAssertGreaterThanOrEqual(close.frame.width, 44, "\(close.frame)")
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44, "\(close.frame)")
+        XCTAssertFalse(element("stylePanelDoneButton").exists)
+        XCTAssertFalse(app.buttons["完成"].exists, "no checkmark on a layer's page")
+        Thread.sleep(forTimeInterval: 2)
+        assertOnScreen(close, "收起 in view")
+        assertOnScreen(app.buttons["panelBackButton"], "back key in view")
+        assertOnScreen(element("stylePanelTitle"), "title in view")
+        shot("787_6_layer_page")
+    }
+
+    /// 787-2: a change made on the layer list is kept when 收起 closes the page.
+    func test_787_2_collapseKeepsAChangeOnTheLayerList() {
+        launch()
+        let toggle = app.switches["layerToggleOverlay"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "1", "the harness turned 疊字 on")
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        element("exportCloseButton").tap()
+        assertClosedOnTheViewer()
+
+        reopenStylePage()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0", "the change was kept")
+    }
+
+    /// 787-3: the back key on a layer's page still goes to the layer list;
+    /// 收起 pressed on a layer's page closes the whole page and keeps the
+    /// change made there.
+    func test_787_3_collapseFromALayerPageKeepsTheChange() {
+        launch()
+        let film = app.switches["layerToggleFilmDate"]
+        XCTAssertTrue(film.waitForExistence(timeout: 5))
+        film.tap()
+        XCTAssertEqual(film.value as? String, "1")
+        XCTAssertEqual(app.buttons["layerRowFilmDate"].label, "底片日期，左下角")
+
+        let corner = app.buttons["filmDateCorner_topTrailing"]
+        XCTAssertTrue(app.openLayer("layerRowFilmDate", expecting: corner))
+        XCTAssertTrue(app.backToLayerList(), "the back key goes to the layer list")
+        XCTAssertTrue(element("exportView").exists, "the page stays up")
+        XCTAssertEqual(element("stylePanelTitle").label, "文字樣式")
+
+        XCTAssertTrue(app.openLayer("layerRowFilmDate", expecting: corner))
+        corner.tap()
+        XCTAssertTrue(corner.isSelected, "右上 picked")
+        element("exportCloseButton").tap()
+        assertClosedOnTheViewer()
+
+        reopenStylePage()
+        XCTAssertTrue(app.buttons["layerRowFilmDate"].waitForExistence(timeout: 5), "reopens on the layer list")
+        XCTAssertEqual(film.value as? String, "1", "the layer stayed on")
+        XCTAssertEqual(app.buttons["layerRowFilmDate"].label, "底片日期，右上角", "the corner was kept")
     }
 
     /// #679-3, 4: 匯出 opens the export sheet for this one photo; its 匯出
@@ -183,9 +285,9 @@ final class ExportUITests: XCTestCase {
         XCTAssertLessThan(moved.midX, before.midX - 15, "followed the finger")
         XCTAssertLessThan(moved.midY, before.midY - 15, "followed the finger")
 
-        // xmark does not roll back (FR-19.4); reopened from the export sheet,
+        // 收起 does not roll back (FR-19.4); reopened from the export sheet,
         // the text is still there.
-        element("exportCancelButton").tap()
+        element("exportCloseButton").tap()
         XCTAssertTrue(element("photoDetail").waitForExistence(timeout: 5))
         openStylePageFromTheExportSheet()
         XCTAssertTrue(draggableText.waitForExistence(timeout: 5))
@@ -207,7 +309,7 @@ final class ExportUITests: XCTestCase {
     }
 
     /// #679: the viewer has no 文字樣式 button; the page opens from the
-    /// export sheet's 調整文字樣式, and `xmark` comes back to the sheet.
+    /// export sheet's 調整文字樣式, and 收起 comes back to the sheet.
     func testStylePageOpensFromTheExportSheet() {
         launch(opensExport: false)
         let cell = app.descendants(matching: .any).matching(identifier: "photoCell").element(boundBy: 3)
@@ -219,7 +321,7 @@ final class ExportUITests: XCTestCase {
         let title = element("stylePanelTitle")
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.label, "文字樣式")
-        element("exportCancelButton").tap()
+        element("exportCloseButton").tap()
         XCTAssertTrue(element("batchExportSheet").waitForExistence(timeout: 5), "back on the sheet")
     }
 

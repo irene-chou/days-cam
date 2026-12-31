@@ -285,7 +285,7 @@ struct CameraScreenLayoutMetrics {
 
     // MARK: - Style sheet (#656, FR-20.10)
 
-    /// The 文字樣式 sheet's top row: the title and the checkmark
+    /// The 文字樣式 sheet's top row: the title, and ‹ on a layer's page
     /// (`StylePanelSheet`, the export page's since #724).
     static let styleSheetHeaderHeight: CGFloat = 44
 

@@ -1,28 +1,25 @@
 import SwiftUI
 
 /// The 文字樣式 sheet from the bottom (#718 option A): its title row (‹ on a
-/// layer's page, the checkmark), the layer panel flat on the sheet's one
-/// surface, and on the layer list a line saying where changes are saved.
-/// The camera and a photo's style page both show it; the host sizes and
-/// places it.
+/// layer's page; no key of its own to close, the host's 收起 does that,
+/// #787), the layer panel flat on the sheet's one surface, and on the layer
+/// list a line saying where changes are saved. A photo's style page shows
+/// it; the host sizes and places it.
 struct StylePanelSheet<Host: OverlayPanelHosting>: View {
     @ObservedObject private var model: Host
     @ObservedObject private var panelModel: OverlayPanelModel
     private let contentHeight: CGFloat
     private let tabBarHeight: CGFloat
     private let note: String
-    private let onDone: () -> Void
 
     /// `contentHeight` is the panel's on the layer list; a layer's page also
-    /// takes the note's row. `note` says where changes are saved; `onDone`
-    /// is the checkmark.
-    init(model: Host, contentHeight: CGFloat, tabBarHeight: CGFloat, note: String, onDone: @escaping () -> Void) {
+    /// takes the note's row. `note` says where changes are saved.
+    init(model: Host, contentHeight: CGFloat, tabBarHeight: CGFloat, note: String) {
         _model = ObservedObject(wrappedValue: model)
         _panelModel = ObservedObject(wrappedValue: model.panelModel)
         self.contentHeight = contentHeight
         self.tabBarHeight = tabBarHeight
         self.note = note
-        self.onDone = onDone
     }
 
     /// The sheet's rows other than the panel's content: the title row, the
@@ -74,16 +71,6 @@ struct StylePanelSheet<Host: OverlayPanelHosting>: View {
                     PanelBackButton { panelModel.goBack() }
                 }
                 Spacer()
-                Button(action: onDone) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(CameraTheme.active)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("完成")
-                .accessibilityIdentifier("stylePanelDoneButton")
             }
             .padding(.horizontal, 8)
         }

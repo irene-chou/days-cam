@@ -95,7 +95,7 @@ final class LayerListUITests: XCTestCase {
     /// 718-5: list → 疊字 (樣式｜內容) → back → 底片日期 → back.
     func test_718_5_pushAndBack() {
         launch(overlayOn: true)
-        XCTAssertTrue(element("exportCancelButton").exists, "xmark on the list")
+        XCTAssertTrue(element("exportCloseButton").exists, "收起 on the list")
         XCTAssertTrue(app.openLayer("layerRowOverlay", expecting: app.buttons["樣式"]))
         XCTAssertTrue(app.buttons["內容"].exists)
         XCTAssertTrue(element("stylePanelTitle").label.contains("疊字"), element("stylePanelTitle").label)
@@ -110,7 +110,7 @@ final class LayerListUITests: XCTestCase {
         XCTAssertFalse(app.switches["底片日期"].exists, "the 戳記 card is not here")
         shot("overlay_detail_content")
         XCTAssertTrue(app.backToLayerList())
-        XCTAssertTrue(element("exportCancelButton").exists, "xmark again")
+        XCTAssertTrue(element("exportCloseButton").exists, "收起 again")
 
         filmToggle.tap()
         XCTAssertEqual(filmToggle.value as? String, "1")
