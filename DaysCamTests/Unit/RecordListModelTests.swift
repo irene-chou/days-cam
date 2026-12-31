@@ -282,20 +282,57 @@ final class RecordListModelTests: XCTestCase {
 
     // MARK: Deleting (5)
 
-    func testDeletionNeedsConfirmationAndKeepsTheLastRecord() throws {
+    /// #789-4: deleting needs the confirmation, and the last record can be
+    /// armed and deleted like any other.
+    func testDeletionNeedsConfirmationAndTheLastRecordCanGo() throws {
         let store = makeStore()
         let model = makeModel(store: store, library: FakeRecordAlbumLibrary())
         let only = try XCTUnwrap(store.profiles.first)
-        XCTAssertFalse(model.canDelete)
-        model.requestDeletion(of: only.id)
-        XCTAssertNil(model.deletionCandidate)
-
         let second = try addRecord("乙", to: store)
-        XCTAssertTrue(model.canDelete)
+
         model.requestDeletion(of: second.id)
         XCTAssertEqual(model.deletionCandidate?.id, second.id)
+        XCTAssertEqual(store.profiles.count, 2, "nothing is deleted before the confirmation")
+        model.cancelDeletion()
+        XCTAssertNil(model.deletionCandidate)
+        XCTAssertEqual(store.profiles.count, 2, "cancel keeps it")
+
+        model.requestDeletion(of: second.id)
         model.confirmDeletion()
+        XCTAssertEqual(store.profiles.map(\.id), [only.id])
+        XCTAssertEqual(store.selectedProfileID, only.id)
+
         XCTAssertEqual(store.profiles.count, 1)
+        model.requestDeletion(of: only.id)
+        XCTAssertEqual(model.deletionCandidate?.id, only.id, "#789-4 the last record is armed too")
+        model.confirmDeletion()
+        XCTAssertNil(model.deletionCandidate)
+        XCTAssertTrue(store.profiles.isEmpty, "#789-4")
+        XCTAssertTrue(model.rows.isEmpty, "the list shows its empty state")
+        XCTAssertNil(store.selectedProfileID)
+        XCTAssertNil(model.lastError)
+    }
+
+    /// #789-6 (model side): deleting the last record from its own photo wall
+    /// goes back to the list; the next record is named 我的相簿 (#763).
+    func testDeletingTheLastRecordFromItsWallReturnsToTheListAndStartsOver() throws {
+        let store = makeStore()
+        let model = makeModel(store: store, library: FakeRecordAlbumLibrary())
+        let only = try XCTUnwrap(store.profiles.first)
+        model.openWall(id: only.id)
+        XCTAssertEqual(model.path, [.wall(only.id)])
+
+        model.requestDeletion(of: only.id)
+        model.confirmDeletion()
+        XCTAssertEqual(model.path, [], "#789-6 back on the list")
+        XCTAssertTrue(model.rows.isEmpty)
+
+        model.addRecord()
+        XCTAssertEqual(model.draftPlaceholder, ProfileStore.defaultProfileName, "#789-7")
+        let id = try XCTUnwrap(model.confirmNewRecord())
+        XCTAssertEqual(store.profiles.map(\.name), [ProfileStore.defaultProfileName], "#789-7")
+        XCTAssertEqual(store.selectedProfileID, id)
+        XCTAssertEqual(model.path, [.wall(id)])
     }
 
     // MARK: Album picker (7, 8)

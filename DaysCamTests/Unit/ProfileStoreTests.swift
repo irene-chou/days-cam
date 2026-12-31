@@ -198,18 +198,90 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(makeStore(at: instant).load().count, 20, "3.9 nothing was written")
     }
 
-    func testTheLastRemainingProfileCannotBeDeleted() throws {
+    /// #789-1, 2 (replaces 3.10): the only record can be deleted; nothing is
+    /// left, the file is gone, and the next launch has no record and no
+    /// "profiles were reset" recovery.
+    func testTheLastRemainingProfileCanBeDeleted() throws {
         let instant = try XCTUnwrap(DateFixture.date(2026, 1, 10, hour: 10))
         let store = makeStore(at: instant)
         store.load()
-        let extra = try store.add(profile())
+        let only = try XCTUnwrap(store.profiles.first)
+        XCTAssertEqual(store.profiles.count, 1)
+
+        XCTAssertNoThrow(try store.delete(id: only.id), "#789-1")
+        XCTAssertTrue(store.profiles.isEmpty, "#789-1")
+        XCTAssertNil(store.selectedProfileID, "#789-1")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path), "#789-2 no empty file left")
+
+        // Release builds do not seed a fresh install (#763).
+        let relaunch = makeUnseededStore(at: instant)
+        relaunch.load()
+        XCTAssertTrue(relaunch.profiles.isEmpty, "#789-2")
+        XCTAssertNil(relaunch.selectedProfileID, "#789-2")
+        XCTAssertFalse(relaunch.didRecoverFromCorruption, "#789-2 not a recovery")
+        XCTAssertEqual(relaunch.droppedUndecodableRecordCount, 0, "#789-2")
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertFalse(leftovers.contains { $0.contains(".corrupt-") }, "#789-2 nothing set aside: \(leftovers)")
+
+        // A record added afterwards is stored and selected as usual.
+        let added = try relaunch.add(profile(name: "重新開始"))
+        XCTAssertEqual(relaunch.selectedProfileID, added.id)
+        XCTAssertEqual(makeUnseededStore(at: instant).load().map(\.id), [added.id])
+    }
+
+    /// #789-2: an install that came from 1.x keeps its leftovers (the v1
+    /// backup, photos.json, the album key) for good. Deleting every record
+    /// must not make the next launch seed 我的相簿 again because of them.
+    func testDeletingEveryRecordOnAMigratedInstallStaysEmpty() throws {
+        let instant = try XCTUnwrap(DateFixture.date(2026, 1, 10, hour: 10))
+        try writeRawProfiles([profile(name: "舊紀錄")])
+        try JSONEncoder().encode(["A/L0/001"])
+            .write(to: directory.appendingPathComponent(CapturedPhotoStore.fileName))
+        defaults.set("X", forKey: "daysCamAlbumIdentifier")
+        let store = makeUnseededStore(at: instant)
+        store.load()
+        let migrated = try XCTUnwrap(store.profiles.first)
+        XCTAssertEqual(migrated.fallbackAssetIDs, ["A/L0/001"], "migrated first")
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: directory.appendingPathComponent(LegacyDataMigrator.backupFileName).path))
+
+        try store.delete(id: migrated.id)
+        XCTAssertTrue(store.profiles.isEmpty)
+
+        let relaunch = makeUnseededStore(at: instant)
+        relaunch.load()
+        XCTAssertTrue(relaunch.profiles.isEmpty, "#789-2 no record comes back")
+        XCTAssertNil(relaunch.selectedProfileID)
+        XCTAssertFalse(relaunch.didRecoverFromCorruption, "#789-2")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    /// #789-3: deleting one of two leaves the other exactly as it was and
+    /// selected, in memory and on disk.
+    func testDeletingOneOfTwoLeavesTheOtherUntouchedAndSelected() throws {
+        let instant = try XCTUnwrap(DateFixture.date(2026, 1, 10, hour: 10))
+        let store = makeStore(at: instant)
+        store.load()
+        var seeded = try XCTUnwrap(store.profiles.first)
+        seeded.fallbackAssetIDs = ["keep-1", "keep-2"]
+        seeded.albumIdentifier = "album-A"
+        seeded.showOverlay = true
+        seeded.countingRule = .dayZero
+        try store.updateAndWait(seeded)
+        let kept = try XCTUnwrap(store.profiles.first)
+        let extra = try store.add(profile(name: "要刪的"))
+        XCTAssertEqual(store.selectedProfileID, extra.id, "the new one is selected first")
+
         try store.delete(id: extra.id)
 
-        let survivor = try XCTUnwrap(store.profiles.first, "3.10")
-        XCTAssertThrowsError(try store.delete(id: survivor.id), "3.10") { error in
-            XCTAssertEqual(error as? ProfileStoreError, .lastProfile, "3.10")
-        }
-        XCTAssertEqual(makeStore(at: instant).load().count, 1, "3.10 still there")
+        XCTAssertEqual(store.profiles, [kept], "#789-3 every field of the other record")
+        XCTAssertEqual(store.profiles.first?.fallbackAssetIDs, ["keep-1", "keep-2"], "#789-3")
+        XCTAssertEqual(store.profiles.first?.albumIdentifier, "album-A", "#789-3")
+        XCTAssertEqual(store.selectedProfileID, kept.id, "#789-3")
+
+        let relaunch = makeStore(at: instant)
+        XCTAssertEqual(relaunch.load(), [kept], "#789-3 on disk too")
+        XCTAssertEqual(relaunch.selectedProfileID, kept.id, "#789-3")
     }
 
     // MARK: - A-3 (3.13 ... 3.16) invariant 1, the name
@@ -420,7 +492,10 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(invalid.profiles.map(\.name), [ProfileStore.defaultProfileName])
         XCTAssertTrue(invalid.didRecoverFromCorruption)
 
+        // 1.x data that has not been migrated yet (the loads above recorded
+        // the migration as done; a real 1.x install has no version at all).
         try? FileManager.default.removeItem(at: fileURL)
+        defaults.removeObject(forKey: LegacyDataMigrator.dataVersionKey)
         defaults.set("X", forKey: "daysCamAlbumIdentifier")
         let legacy = makeUnseededStore(at: instant)
         legacy.load()
@@ -436,7 +511,7 @@ final class ProfileStoreTests: XCTestCase {
         store.load()
         let added = try store.add(CameraProfile(name: "我的相簿", startDate: DateFixture.components(2026, 3, 5)))
         XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
-        try store.discardUnconfirmed(id: added.id)
+        try store.delete(id: added.id)
         XCTAssertTrue(store.profiles.isEmpty)
         XCTAssertNil(store.selectedProfileID)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))

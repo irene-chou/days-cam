@@ -1,6 +1,6 @@
 import Foundation
 
-/// User-facing text for a `ProfileStoreError`, per PRD FR-1.6–FR-1.8.
+/// User-facing text for a `ProfileStoreError`, per PRD FR-1.6–FR-1.7.
 ///
 /// Lives in `Views/` rather than alongside `ProfileStoreError` in
 /// `Services/ProfileStore.swift` (core-dev's file) because these are display
@@ -13,9 +13,6 @@ extension ProfileStoreError {
             // FR-1.7. Reachable in practice only if two screens raced past the
             // "新增" disabled state; the UI is expected to prevent this normally.
             return "已達上限 \(limit) 個設定檔"
-        case .lastProfile:
-            // FR-1.8, same defensive-backstop situation as above.
-            return "至少需要保留一個設定檔"
         case .profileNotFound:
             return "找不到這個設定檔，請重新整理後再試一次"
         case let .invalidProfile(validationError):
@@ -55,7 +52,7 @@ extension CameraProfileValidationError {
     }
 }
 
-/// Convenience for surfacing any thrown error with FR-1.6–FR-1.8 wording when
+/// Convenience for surfacing any thrown error with FR-1.6–FR-1.7 wording when
 /// it is a `ProfileStoreError`, and a generic fallback otherwise (e.g. an
 /// error a test's spy closure throws that is not `ProfileStoreError`).
 extension Error {

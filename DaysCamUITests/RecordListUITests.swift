@@ -93,30 +93,113 @@ final class RecordListUITests: XCTestCase {
         shot("record-list-largest-text")
     }
 
-    /// 5: one record cannot be deleted; with two the dialog says so.
-    func testDeletionIsBlockedForTheLastRecordAndConfirmsOtherwise() {
+    /// The delete confirmation, worded as before #789 (#789-9).
+    private func assertDeletionDialog(named name: String, _ message: String) {
+        let text = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS '刪除這本相簿？只從 DaysCam 移除。' AND label CONTAINS '保留'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 3), "\(message) the dialog title and what is kept")
+        XCTAssertTrue(app.buttons["刪除「\(name)」"].exists, "\(message) the confirm button names the record")
+    }
+
+    /// The empty list with its primary button (#786-3, checked here by #789).
+    private func assertEmptyList(_ message: String) {
+        XCTAssertTrue(app.navigationBars["相簿"].waitForExistence(timeout: 5), "\(message) on the list")
+        XCTAssertTrue(element("recordListEmptyState").waitForExistence(timeout: 5), "\(message) empty state")
+        XCTAssertTrue(app.staticTexts["還沒有相簿"].exists, "\(message) title")
+        let create = app.buttons["createFirstRecordButton"]
+        XCTAssertTrue(create.exists, "\(message) the primary button is back")
+        XCTAssertEqual(create.label, "建立第一本相簿", message)
+        XCTAssertFalse(element("recordRow").exists, "\(message) no row left")
+        XCTAssertFalse(element("recordListFooter").exists, "\(message) no footer")
+    }
+
+    /// #789-5, 7, 9: the only record swipes to 編輯 and 刪除; confirming leaves
+    /// the empty list, and 「＋」 then starts over with 我的相簿, its wall and
+    /// its camera.
+    func testTheLastRecordCanBeDeletedFromTheList() {
         launch(extra: ["-UITestRecordPhotos", "0"])
         let row = element("recordRow")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "recordRow").count, 1)
         row.swipeLeft()
-        XCTAssertFalse(app.buttons["刪除"].exists, "5 no delete for the last record")
-        XCTAssertTrue(app.buttons["編輯"].waitForExistence(timeout: 3))
-        app.tap()
+        XCTAssertTrue(app.buttons["刪除"].waitForExistence(timeout: 3), "5 delete for the last record")
+        XCTAssertTrue(app.buttons["編輯"].exists, "5 edit is still there")
+        shot("PR_789_1_last_record_swipe")
+        app.buttons["刪除"].tap()
+        assertDeletionDialog(named: "我的相簿", "9")
+        shot("PR_789_2_last_record_delete_dialog")
+        app.buttons["刪除「我的相簿」"].tap()
+        assertEmptyList("5")
+        shot("PR_789_3_empty_after_swipe_delete")
 
-        app.buttons["新增相簿"].tap()
-        XCTAssertTrue(element("recordEditor").waitForExistence(timeout: 5))
+        app.buttons["addRecordButton"].tap()
+        XCTAssertTrue(element("recordEditor").waitForExistence(timeout: 5), "7 「＋」 opens 新增相簿")
+        let nameField = app.textFields.firstMatch
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        XCTAssertEqual(nameField.placeholderValue, "我的相簿", "7 named like a first record")
         app.buttons["createRecordButton"].tap()
-        XCTAssertTrue(element("wallEmptyState").waitForExistence(timeout: 10))
-        backToList()
+        XCTAssertTrue(element("wallEmptyState").waitForExistence(timeout: 10), "7 the new record's wall")
+        XCTAssertTrue(app.openCamera(), "7 the camera opens")
+        app.terminate()
 
-        let first = app.descendants(matching: .any).matching(identifier: "recordRow").element(boundBy: 0)
-        first.swipeLeft()
+        // What was created after the deletion is what a relaunch finds.
+        app = XCUIApplication()
+        app.launchArguments += ["-UITestFreshProfiles", profilesName, "-UITestRecordPhotos", "0"]
+        app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
+        app.launch()
+        let rows = app.descendants(matching: .any).matching(identifier: "recordRow")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(rows.count, 1, "7 one record after relaunch")
+        XCTAssertTrue(rows.firstMatch.label.hasPrefix("我的相簿"), "7 \(rows.firstMatch.label)")
+    }
+
+    /// #789-6: the only record's own page offers ⋯ → 刪除相簿; confirming goes
+    /// back to the list, now empty, and it is still empty after a relaunch.
+    func testTheLastRecordCanBeDeletedFromItsWall() {
+        launch(extra: ["-UITestRecordPhotos", "0"])
+        let row = element("recordRow")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(element("wallMoreButton").waitForExistence(timeout: 10))
+        element("wallMoreButton").tap()
+        XCTAssertTrue(app.buttons["刪除相簿"].waitForExistence(timeout: 5), "6")
+        shot("PR_789_4_wall_menu_last_record")
+        app.buttons["刪除相簿"].tap()
+        assertDeletionDialog(named: "我的相簿", "6")
+        app.buttons["刪除「我的相簿」"].tap()
+        assertEmptyList("6")
+        XCTAssertFalse(element("wallMoreButton").exists, "6 the record's page is gone")
+        shot("PR_789_5_empty_after_wall_delete")
+        app.terminate()
+
+        // Release does not seed a list the user emptied (no -UITestSkipOnboarding).
+        app = XCUIApplication()
+        app.launchArguments += ["-UITestFreshProfiles", profilesName, "-UITestRecordPhotos", "0"]
+        app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
+        app.launch()
+        assertEmptyList("6 after relaunch")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "6 no reset alert")
+    }
+
+    /// 5 (#617), #789-9: with two records the dialog names the one swiped and
+    /// the other stays.
+    func testDeletingOneOfTwoRecordsKeepsTheOther() {
+        launch(extra: ["-UITestRecordPhotos", "0", "-UITestSecondRecord", "Alpha"])
+        let rows = app.descendants(matching: .any).matching(identifier: "recordRow")
+        XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 10))
+        let names = rowNames()
+        XCTAssertEqual(Set(names), ["Alpha", "我的相簿"])
+        rows.element(boundBy: 0).swipeLeft()
         XCTAssertTrue(app.buttons["刪除"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["編輯"].exists)
         shot("record-swipe-actions")
         app.buttons["刪除"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '只從 DaysCam 移除。'")).firstMatch
-            .waitForExistence(timeout: 3), "6 the dialog title and what is kept")
+        assertDeletionDialog(named: names[0], "9")
         shot("record-delete-dialog")
+        app.buttons["刪除「\(names[0])」"].tap()
+        XCTAssertTrue(app.buttons["刪除「\(names[0])」"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(rowNames(), [names[1]], "the other record stays")
+        XCTAssertFalse(element("recordListEmptyState").exists)
     }
 
     /// 6: add a record named 小寶, tick it, land on its photo wall.

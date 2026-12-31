@@ -31,11 +31,13 @@ final class LegacyDataMigratorTests: XCTestCase {
     private var photosURL: URL { directory.appendingPathComponent(CapturedPhotoStore.fileName) }
     private let photoIDs = ["A/L0/001", "B/L0/001", "C/L0/001", "D/L0/001", "E/L0/001"]
 
-    private func makeStore(dataWriter: ProfileStore.DataWriter? = nil) -> ProfileStore {
+    private func makeStore(dataWriter: ProfileStore.DataWriter? = nil,
+                           seedsFreshInstall: Bool = true) -> ProfileStore {
         let writer: ProfileStore.DataWriter = dataWriter ?? { data, url in try data.write(to: url, options: [.atomic]) }
         return ProfileStore(directory: directory, calendar: DateFixture.taipei, now: { self.instant },
                             defaults: defaults, scheduler: ProfileStore.immediateScheduler,
-                            dataWriter: writer, notificationCenter: NotificationCenter())
+                            dataWriter: writer, notificationCenter: NotificationCenter(),
+                            seedsFreshInstall: seedsFreshInstall)
     }
 
     /// Writes a 1.3.0-style install: three profiles, the second last used.
@@ -173,6 +175,34 @@ final class LegacyDataMigratorTests: XCTestCase {
         XCTAssertEqual(loaded.count, 1)
         XCTAssertEqual(defaults.integer(forKey: LegacyDataMigrator.dataVersionKey), 2)
         XCTAssertFalse(FileManager.default.fileExists(atPath: backupURL.path))
+    }
+
+    /// #789: after the migration, deleting every record leaves the list
+    /// empty on the next launch. The 1.x leftovers stay where they are and
+    /// are neither migrated a second time nor taken for a lost file.
+    func testDeletingEveryRecordAfterMigrationDoesNotSeedOrMigrateAgain() throws {
+        try seedLegacyInstall(photos: photoIDs)
+        defaults.set("X", forKey: "daysCamAlbumIdentifier")
+        let store = makeStore(seedsFreshInstall: false)
+        store.load()
+        XCTAssertEqual(defaults.integer(forKey: LegacyDataMigrator.dataVersionKey), 2)
+        XCTAssertEqual(store.profiles[1].fallbackAssetIDs, photoIDs)
+        for profile in store.profiles {
+            try store.delete(id: profile.id)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: profilesURL.path))
+
+        let relaunch = makeStore(seedsFreshInstall: false)
+        XCTAssertEqual(relaunch.load(), [], "no record is seeded from the leftovers")
+        XCTAssertFalse(relaunch.didRecoverFromCorruption)
+        XCTAssertNil(relaunch.selectedProfileID)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path), "the v1 backup is kept")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: photosURL.path), "photos.json is kept")
+
+        let added = try relaunch.add(CameraProfile(name: "新的", startDate: DateFixture.components(2026, 1, 1)))
+        XCTAssertEqual(added.fallbackAssetIDs, [], "old photos are not attached to a later record")
+        XCTAssertNil(added.albumIdentifier)
+        XCTAssertEqual(makeStore(seedsFreshInstall: false).load().map(\.fallbackAssetIDs), [[]])
     }
 
     func testMissingProfilesFileWithPhotosMigratesIntoSeededProfile() throws {
