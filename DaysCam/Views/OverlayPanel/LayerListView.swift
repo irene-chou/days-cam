@@ -131,7 +131,7 @@ struct LayerHiddenNotice: View {
             Button(action: onShow) {
                 Text("顯示")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(CameraTheme.active)
+                    .foregroundColor(CameraTheme.activeText)
                     .padding(.horizontal, 10)
                     .frame(minHeight: Self.height)
                     .contentShape(Rectangle())

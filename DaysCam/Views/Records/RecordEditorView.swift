@@ -73,7 +73,6 @@ private struct RecordEditorContent: View {
                 .accessibilityIdentifier("albumRow")
             case let .notAsked(title):
                 albumRowLabel(title: title, showsChevron: false)
-                    .foregroundColor(CameraTheme.inkTertiary)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("albumRow")
             case let .needsSettings(title):

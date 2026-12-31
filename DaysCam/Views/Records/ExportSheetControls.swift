@@ -77,7 +77,7 @@ struct ExportTextOptions: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .bold))
-                .foregroundColor(CameraTheme.active)
+                .foregroundColor(CameraTheme.activeText)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }

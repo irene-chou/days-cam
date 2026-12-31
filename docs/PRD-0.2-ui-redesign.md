@@ -380,11 +380,12 @@ alpha 存檔量化為 8 bit，50% 存成 128/255；烘焙與預覽的像素實�
 |---|---|---|
 | `camBackground` | `#F7F3EE` | Asset Catalog color |
 | `ink`（主要文字、圖示） | `#2A2622` | Asset Catalog color |
-| `inkSecondary` | `ink` @62% | `.opacity(0.62)` |
-| `inkTertiary` | `ink` @38% | `.opacity(0.38)` |
+| `inkSecondary` | `ink` @68%（#777，原 62%；文字在 `background` 上 5.03:1） | `.opacity(0.68)` |
+| `inkTertiary` | `ink` @38%，**只用於非文字**（箭頭、外框、未設定或停用狀態；#777） | `.opacity(0.38)` |
 | `fill`（分段控制軌道等必要底色） | `ink` @7% | `.opacity(0.07)` |
 | `accent`（快門、開關與勾選框開啟） | `#FFC27A`／開關與勾選框用 `#F0A64A` | Asset Catalog color |
 | `active`（選中、啟用） | `#C9772A` | Asset Catalog color |
+| `activeText`（`active` 當文字色：文字鈕、連結；#777） | `#A85C18`（`background` 上 4.52:1） | `Color(red:green:blue:)` |
 | `danger` | `#E0503F` | `Button(role: .destructive)` + tint |
 | `flightShadow`（拍照飛行動畫的照片陰影） | 黑 @25% | `Color.black.opacity(0.25)` |
 | `shutterFlash`（按快門時觀景窗閃光） | 白（不透明度由動畫控制，最高 90%；減少動態效果時 35%） | `Color.white` |

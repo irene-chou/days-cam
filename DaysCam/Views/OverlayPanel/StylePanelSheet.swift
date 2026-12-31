@@ -93,7 +93,7 @@ struct StylePanelSheet<Host: OverlayPanelHosting>: View {
     private var noteRow: some View {
         Text(note)
             .font(.system(size: 11.5))
-            .foregroundColor(CameraTheme.inkTertiary)
+            .foregroundColor(CameraTheme.inkSecondary)
             .multilineTextAlignment(.center)
             .lineLimit(2)
             .minimumScaleFactor(0.8)

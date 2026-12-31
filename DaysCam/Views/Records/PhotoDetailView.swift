@@ -80,7 +80,7 @@ struct PhotoDetailView: View {
                 if let line = model.dateLine(for: photo) {
                     Text(line)
                         .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundColor(CameraTheme.inkTertiary)
+                        .foregroundColor(CameraTheme.inkSecondary)
                         .lineLimit(1)
                 }
             }

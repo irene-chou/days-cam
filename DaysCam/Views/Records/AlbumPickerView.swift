@@ -27,7 +27,7 @@ struct AlbumPickerView: View {
                             if let detail = option.detail {
                                 Text(detail)
                                     .font(.system(size: 13).monospacedDigit())
-                                    .foregroundColor(CameraTheme.inkTertiary)
+                                    .foregroundColor(CameraTheme.inkSecondary)
                                     .lineLimit(1)
                             }
                         }

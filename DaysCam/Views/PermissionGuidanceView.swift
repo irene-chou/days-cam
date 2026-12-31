@@ -42,12 +42,19 @@ struct PermissionGuidanceView: View {
                 .font(.subheadline)
                 .foregroundColor(CameraTheme.permissionInkSecondary)
                 .multilineTextAlignment(.center)
-            Button("前往設定") {
+            Button {
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 UIApplication.shared.open(url)
+            } label: {
+                // The app's one primary button look, as 繼續 and 匯出 (#777).
+                Text("前往設定")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundColor(CameraTheme.inkOnAccent)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 44)
+                    .background(Capsule().fill(CameraTheme.accent))
             }
-            .buttonStyle(.borderedProminent)
-            .tint(CameraTheme.active)
+            .buttonStyle(.plain)
             .padding(.top, 4)
         }
         .padding(24)
