@@ -27,7 +27,7 @@ struct RecordListView: View {
                 }
                 if !model.rows.isEmpty, let footer = model.footerText {
                     Text(footer)
-                        .font(.system(size: 12.5))
+                        .scaledSystemFont(size: 12.5, relativeTo: .footnote)
                         .foregroundColor(CameraTheme.inkSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 20)
@@ -74,6 +74,8 @@ struct RecordListView: View {
             if model.rows.isEmpty && model.path.isEmpty { firstRecordTip }
         }
         .tint(CameraTheme.active)
+        // Text follows the system size up to here, as the rules form does (#782).
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .preferredColorScheme(.light)
         .confirmationDialog(model.deletionCandidate.map { "刪除這本相簿？\(model.deletionMessage(for: $0))" } ?? "刪除這本相簿？",
                             isPresented: deletionBinding,
@@ -129,10 +131,10 @@ struct RecordListView: View {
     private var emptyState: some View {
         VStack(spacing: 6) {
             Text("還沒有相簿")
-                .font(.system(size: 17, weight: .semibold))
+                .scaledSystemFont(size: 17, weight: .semibold, relativeTo: .headline)
                 .foregroundColor(CameraTheme.ink)
             Text("按右上角「＋」建立")
-                .font(.system(size: 13))
+                .scaledSystemFont(size: 13, relativeTo: .footnote)
                 .foregroundColor(CameraTheme.inkSecondary)
         }
         .multilineTextAlignment(.center)
@@ -154,10 +156,12 @@ struct RecordListView: View {
                     .padding(.trailing, 20)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("先建立第一本相簿")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledSystemFont(size: 15, weight: .semibold, relativeTo: .subheadline)
                         .foregroundColor(CameraTheme.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("按右上角「＋」，選要從哪一天開始算。")
-                        .font(.system(size: 13))
+                        .scaledSystemFont(size: 13, relativeTo: .footnote)
                         .foregroundColor(CameraTheme.inkSecondary)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -189,13 +193,13 @@ struct RecordListView: View {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.name)
-                                .font(.system(size: 17, weight: .semibold))
+                                .scaledSystemFont(size: 17, weight: .semibold, relativeTo: .headline)
                                 .foregroundColor(CameraTheme.ink)
-                                .lineLimit(1)
+                                .lineLimit(2)
                             Text(row.subtitle)
-                                .font(.system(size: 13).monospacedDigit())
+                                .scaledSystemFont(size: 13, relativeTo: .footnote, monospacedDigit: true)
                                 .foregroundColor(CameraTheme.inkSecondary)
-                                .lineLimit(1)
+                                .lineLimit(2)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
