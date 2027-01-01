@@ -4,7 +4,9 @@ import XCTest
 
 /// How long the synchronous, main-thread reads of a large album take (#811):
 /// the wall's and the viewer's `reload()`, split into reading the photos,
-/// computing the marks and picking the comparison pair; the record list's counts; one `updateAndWait`.
+/// building the sections and picking the comparison pair; the record list's counts; one `updateAndWait`.
+/// Since #813 a mark is computed when its cell is first read, so only the
+/// `…Reference` and `…FirstScreenMarks` tests include that cost.
 /// Over a `FakeRecordAlbumLibrary`, so the library part is the fake's cost,
 /// not PhotoKit's — `SystemAlbumLoadMeasurementTests` covers that.
 ///
@@ -211,7 +213,10 @@ final class AlbumLoadMeasurementTests: XCTestCase {
     func testMeasureLibraryPhotos5000() throws { try measureLibraryPhotos(count: 5000) }
     func testMeasureLibraryPhotos20000() throws { try measureLibraryPhotos(count: 20_000) }
 
-    // MARK: - Split: computing the marks
+    // MARK: - Split: building the wall's sections
+
+    // Until #813 this computed every photo's mark (the `…Reference` tests
+    // below still do); now it only files the photos by month.
 
     func testMeasureSections1000() throws { try measureSections(count: 1000) }
     func testMeasureSections5000() throws { try measureSections(count: 5000) }
@@ -221,6 +226,24 @@ final class AlbumLoadMeasurementTests: XCTestCase {
     func testMeasureSections20000DayOnly() throws { try measureSections(count: 20_000, units: [.day]) }
     func testMeasureSections20000AllUnits() throws {
         try measureSections(count: 20_000, units: Set(DisplayUnit.allCases))
+    }
+
+    // MARK: - #813: the marks a screen reads
+
+    /// Since #813 `sections` computes no mark; a cell's texts are computed
+    /// when it is first read. This is one wall of 5,000 built and the newest
+    /// 30 cells (ten rows) read, a first screen's worth, each its own day.
+    func testMeasureSections5000AndFirstScreenMarks() throws {
+        try skipUnlessMeasuring()
+        let photos = try makeLibrary(count: 5000).photos(albumIdentifier: "album", fallbackIDs: [])
+        let profile = makeProfile()
+        let calendar = calendar
+        var texts = 0
+        measure(metrics: [XCTClockMetric()], options: PerformanceMeasurement.options) {
+            let cells = PhotoWallModel.sections(for: photos, profile: profile, calendar: calendar).flatMap(\.cells)
+            texts = cells.suffix(30).reduce(0) { $0 + $1.dayTexts.count + ($1.isBeforeStart ? 1 : 0) }
+        }
+        XCTAssertEqual(texts, 60)
     }
 
     // MARK: - #813: before and after in one run
