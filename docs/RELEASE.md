@@ -17,6 +17,15 @@
 
 版本規則：功能升次版、修正升修訂版，`CURRENT_PROJECT_VERSION` 每個新版本從 1 開始（升版 PR 一併歸 1），同一版本重新上傳才 +1。改版號或 build 號一律開 `release/<版本>-<build 號>` 分支（例如 `release/2.1.0-1`、`release/2.0.0-2`），CI 只對 `release/` 前綴跑全套測試（使用者 2026-11-27 指示）。升版 PR 內文必附「此版本的新增功能」段落（繁中、給使用者看的 App Store「新功能」文案，≤4000 字，一行一項、不寫卡號與技術細節），人類直接貼到 App Store Connect（使用者 2026-10-23 指示）。送審前用 Organizer 的 Generate Privacy Report 核對 `PrivacyInfo.xcprivacy`（只申報 UserDefaults CA92.1、FileTimestamp C617.1），多出別的類別交 Lead 改程式。
 
+**release 分支切出來就凍結**（人類 2027-01-02 裁定）。發出去的必須是 CI 測過的那一個 commit，而且發版期間 `main` 照常合併、不讓 CI 重跑：
+
+1. Lead 從選定的 `main` commit 開 `release/<版本>-<build 號>`，改版號／build 號，開升版 PR。PR 內文寫明基準 commit，「此版本的新增功能」只列這個分支裡有的東西。
+2. 之後 `main` 再有合併，**不更新 release 分支**（不 merge main、不 rebase）。只有「這一版一定要帶」的修正才進來：修正照常先合併進 `main`，再由 Lead cherry-pick 到 release 分支並在 PR 留言記錄；每次 push 會重跑 CI，所以要帶的修正集中一次進。帶不帶由人類決定。
+3. CI 在 release 分支的最新 commit 全綠、review gate 滿足後定案。分片因排不到執行機被取消不算通過，只重跑被取消的分片。
+4. **從 release 分支那個測過的 commit 封存上傳**，不是從 `main`：在乾淨的 worktree checkout 該 SHA 後照下面的步驟做。上傳成功後打 tag `v<版本>-<build 號>`（例如 `v2.1.0-2`）並 push tag；build 號與 SHA 記在升版 PR。上傳要人類明確同意才做。
+5. 上傳後再把升版 PR 合併回 `main`（內容只有版號／build 號與隨行文件），不需要再等 CI。`project.yml` 有衝突就在 release 分支 merge `main` 解掉，這時的 CI 結果只供參考，已上傳的 build 以 tag 為準。
+6. 發版期間合併進 `main` 的其他變更不在這一版，留到下一版。
+
 GUI：Xcode 選「Any iOS Device (arm64)」→ Product → Archive → Organizer → Distribute App → App Store Connect，自動簽名。
 
 指令：

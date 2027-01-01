@@ -102,7 +102,7 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 1. `gh issue close <N>`（若 Closes 沒自動關）。PR 合併時還帶著 `needs-human`：在 PR 留言「人類於合併時確認：<待確認項目>」，再移除 label（AGENTS，#790）。
 2. `git worktree remove --force ~/.claude-worktrees/task<N>`；`ssh $SIM_HOST 'rm -rf ~/dayscam-work/task<N>-* /tmp/dd-task<N>*'`（確認沒有 xcodebuild 在用）。
 3. 其他開著的分支：`git merge-tree` 查衝突，有衝突就 rebase＋`--force-with-lease`＋重跑相關測試＋等 bot 重審，再補 gate 留言。
-4. 階段任務全合併後，由 Lead 開 `release/<版本>-1` 升版 PR（重傳同版只升 build 號用 `release/<版本>-<號>`）（改 `project.yml` 的 `MARKETING_VERSION`，`CURRENT_PROJECT_VERSION` 歸 1，這支跑完整 CI）；內文附「此版本的新增功能」（App Store 文案，見 docs/RELEASE.md）。
+4. 階段任務全合併後，由 Lead 開 `release/<版本>-1` 升版 PR（重傳同版只升 build 號用 `release/<版本>-<號>`）（改 `project.yml` 的 `MARKETING_VERSION`，`CURRENT_PROJECT_VERSION` 歸 1，這支跑完整 CI）；內文附「此版本的新增功能」（App Store 文案，見 docs/RELEASE.md）。**release 分支切出來就凍結**：之後 `main` 有新合併也不更新它，要帶的修正由人類決定後 cherry-pick；封存從 release 分支測過的 commit 做並打 tag，上傳後才合併回 `main`（RELEASE「建置與上傳」，2027-01-02 人類裁定）。
 5. 更新 memory `project_0_4_status.md`（日期、PR 狀態、待辦）與 `MEMORY.md` 索引行。
 
 ## 7. 回報格式
