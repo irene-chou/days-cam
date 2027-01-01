@@ -3,8 +3,8 @@ import XCTest
 @testable import DaysCam
 
 /// How long the synchronous, main-thread reads of a large album take (#811):
-/// the wall's and the viewer's `reload()`, split into reading the photos and
-/// computing the marks; the record list's counts; one `updateAndWait`.
+/// the wall's and the viewer's `reload()`, split into reading the photos,
+/// computing the marks and picking the comparison pair; the record list's counts; one `updateAndWait`.
 /// Over a `FakeRecordAlbumLibrary`, so the library part is the fake's cost,
 /// not PhotoKit's — `SystemAlbumLoadMeasurementTests` covers that.
 ///
@@ -119,6 +119,22 @@ final class AlbumLoadMeasurementTests: XCTestCase {
         XCTAssertEqual(cells, count)
     }
 
+    private func measureComparisonPair(count: Int) throws {
+        try skipUnlessMeasuring()
+        let candidates = try makeLibrary(count: count).photos(albumIdentifier: "album", fallbackIDs: [])
+            .compactMap { photo in
+                photo.creationDate.map { ComparisonPicker.Candidate(id: photo.id, creationDate: $0) }
+            }
+        let profile = makeProfile()
+        let calendar = calendar
+        var found = false
+        measure(metrics: [XCTClockMetric()], options: PerformanceMeasurement.options) {
+            found = ComparisonPicker.defaultPair(candidates, profile: profile, calendar: calendar) != nil
+        }
+        XCTAssertEqual(candidates.count, count)
+        XCTAssertTrue(found)
+    }
+
     // MARK: - Not skipped
 
     /// The fixture measures the expensive path: no photo is before the start
@@ -169,6 +185,12 @@ final class AlbumLoadMeasurementTests: XCTestCase {
     func testMeasureSections20000AllUnits() throws {
         try measureSections(count: 20_000, units: Set(DisplayUnit.allCases))
     }
+
+    // MARK: - Split: picking the comparison card's pair
+
+    func testMeasureComparisonPair1000() throws { try measureComparisonPair(count: 1000) }
+    func testMeasureComparisonPair5000() throws { try measureComparisonPair(count: 5000) }
+    func testMeasureComparisonPair20000() throws { try measureComparisonPair(count: 20_000) }
 
     // MARK: - Record list
 
