@@ -260,6 +260,148 @@ final class RecordAlbumLibraryTests: XCTestCase {
         XCTAssertEqual(display.scale, 1)
     }
 
+    // MARK: Images for the screen in two deliveries (#810)
+
+    private let displayTarget = CGSize(width: 80, height: 160)
+
+    /// #810-1: with only the final image there is one delivery, marked
+    /// final, the same image `displayImage` gives.
+    func test_displayImageUpdates_deliverOnlyTheFinalImageOnce() async throws {
+        let library = FakeRecordAlbumLibrary(assets: [asset("a", day: 1)])
+        let read = await library.displayImageUpdates(id: "a", targetSize: displayTarget).collected()
+        XCTAssertNil(read.error)
+        XCTAssertEqual(read.updates.map(\.isFinal), [true], "1")
+        let single = await library.displayImage(id: "a", targetSize: displayTarget)
+        XCTAssertEqual(read.updates.first?.image.pngData(), single?.pngData())
+        XCTAssertEqual(read.updates.first?.image.cgImage?.width, 80)
+        XCTAssertEqual(read.updates.first?.image.cgImage?.height, 160)
+    }
+
+    /// #810-1: a low-resolution stand-in comes first, marked as not final,
+    /// then the final image, and nothing after it.
+    func test_displayImageUpdates_deliverTheLowResolutionImageFirst() async throws {
+        let library = FakeRecordAlbumLibrary(assets: [asset("a", day: 1)])
+        library.servesLowResolutionFirst = true
+        let read = await library.displayImageUpdates(id: "a", targetSize: displayTarget).collected()
+        XCTAssertNil(read.error)
+        XCTAssertEqual(read.updates.map(\.isFinal), [false, true], "1")
+        let low = try XCTUnwrap(read.updates.first?.image)
+        let final = try XCTUnwrap(read.updates.last?.image)
+        XCTAssertEqual(low.cgImage?.width, 10)
+        XCTAssertEqual(low.cgImage?.height, 20)
+        XCTAssertEqual(final.cgImage?.width, 80, "#809: the final image keeps the pixels asked for")
+        XCTAssertEqual(final.cgImage?.height, 160)
+        XCTAssertEqual(final.scale, 1)
+    }
+
+    /// #810-1: the stand-in is there while the final image is still being
+    /// read; the read is open, neither finished nor failed.
+    func test_displayImageUpdates_standInArrivesWhileTheFinalImageIsHeld() async throws {
+        let library = FakeRecordAlbumLibrary(assets: [asset("a", day: 1)])
+        library.servesLowResolutionFirst = true
+        var release: CheckedContinuation<Void, Never>?
+        library.onDisplayImage = { await withCheckedContinuation { release = $0 } }
+        var iterator = library.displayImageUpdates(id: "a", targetSize: displayTarget).makeAsyncIterator()
+        let first = try await iterator.next()
+        XCTAssertEqual(first?.isFinal, false)
+        for _ in 0..<1000 where release == nil { await Task.yield() }
+        let held = try XCTUnwrap(release, "the final image is being held")
+        held.resume()
+        let second = try await iterator.next()
+        XCTAssertEqual(second?.isFinal, true)
+        let end = try await iterator.next()
+        XCTAssertNil(end, "nothing after the final image")
+    }
+
+    /// #810-1: a failed read throws, with or without a stand-in before it,
+    /// so it cannot be taken for a read that is still going.
+    func test_displayImageUpdates_failureThrows() async {
+        let library = FakeRecordAlbumLibrary(assets: [asset("a", day: 1)])
+        library.displayImageFailure = .imageUnavailable
+        let plain = await library.displayImageUpdates(id: "a", targetSize: displayTarget).collected()
+        XCTAssertTrue(plain.updates.isEmpty)
+        XCTAssertEqual(plain.error as? RecordAlbumError, .failed("無法載入照片"), "1")
+
+        library.servesLowResolutionFirst = true
+        let staged = await library.displayImageUpdates(id: "a", targetSize: displayTarget).collected()
+        XCTAssertEqual(staged.updates.map(\.isFinal), [false])
+        XCTAssertEqual(staged.error as? RecordAlbumError, .imageUnavailable)
+    }
+
+    /// An empty target gives no image: a failure, not an endless read.
+    func test_displayImageUpdates_emptyTargetFails() async {
+        let library = FakeRecordAlbumLibrary(assets: [asset("a", day: 1)])
+        let read = await library.displayImageUpdates(id: "a", targetSize: .zero).collected()
+        XCTAssertTrue(read.updates.isEmpty)
+        XCTAssertEqual(read.error as? RecordAlbumError, .imageUnavailable)
+    }
+
+    /// #810: the staged read is counted with the `displayImage` calls, once
+    /// per read; it never counts as a `fullImage` or a thumbnail.
+    func test_displayImageUpdates_areCountedAsDisplayRequests() async {
+        let library = FakeRecordAlbumLibrary(assets: [asset("a", day: 1)])
+        library.servesLowResolutionFirst = true
+        _ = await library.displayImageUpdates(id: "a", targetSize: displayTarget).collected()
+        XCTAssertEqual(library.displayImageRequests, [.init(id: "a", targetSize: displayTarget)])
+        XCTAssertEqual(library.fullImageRequests, [])
+        XCTAssertEqual(library.thumbnailRequests, [])
+    }
+
+    /// #810: the hooks leave `displayImage`, `thumbnail` and `fullImage` as
+    /// they were: no stand-in, no failure, the pixels asked for.
+    func test_displayHooks_leaveTheOtherReadsAlone() async throws {
+        let library = FakeRecordAlbumLibrary(assets: [asset("a", day: 1)])
+        library.servesLowResolutionFirst = true
+        library.displayImageFailure = .imageUnavailable
+        let display = await library.displayImage(id: "a", targetSize: CGSize(width: 60, height: 70))
+        XCTAssertEqual(display?.cgImage?.width, 60)
+        let thumbnail = await library.thumbnail(id: "a", targetSize: CGSize(width: 20, height: 30))
+        XCTAssertEqual(thumbnail?.cgImage?.width, 20)
+        let full = try await library.fullImage(id: "a", progress: { _ in })
+        XCTAssertEqual(full.cgImage?.width, 64)
+    }
+
+    /// #810: a library without its own staged read delivers `displayImage`
+    /// once as final, and throws when there is none.
+    func test_displayImageUpdates_defaultWrapsDisplayImage() async {
+        let gated = GatedAlbumLibrary(base: FakeRecordAlbumLibrary(assets: [asset("a", day: 1)]))
+        let read = await gated.displayImageUpdates(id: "a", targetSize: displayTarget).collected()
+        XCTAssertEqual(read.updates.map(\.isFinal), [true])
+        XCTAssertNil(read.error)
+        let empty = await gated.displayImageUpdates(id: "a", targetSize: .zero).collected()
+        XCTAssertTrue(empty.updates.isEmpty)
+        XCTAssertEqual(empty.error as? RecordAlbumError, .imageUnavailable)
+    }
+
+    /// #810: how the system library reads one `PHImageManager` callback.
+    func test_displayDelivery_classifiesACallback() {
+        func delivery(image: Bool, degraded: Bool, cancelled: Bool = false, error: Bool = false) -> DisplayImageDelivery {
+            RecordAlbumLogic.displayDelivery(hasImage: image, isDegraded: degraded, isCancelled: cancelled, hasError: error)
+        }
+        XCTAssertEqual(delivery(image: true, degraded: true), .lowResolution)
+        XCTAssertEqual(delivery(image: true, degraded: false), .final)
+        XCTAssertEqual(delivery(image: false, degraded: true), .pending, "more callbacks follow")
+        XCTAssertEqual(delivery(image: false, degraded: false), .failed, "the last callback had no image")
+        XCTAssertEqual(delivery(image: false, degraded: false, error: true), .failed, "offline iCloud original")
+        XCTAssertEqual(delivery(image: true, degraded: true, error: true), .failed, "an error ends the read")
+        XCTAssertEqual(delivery(image: true, degraded: false, cancelled: true), .failed)
+    }
+
+    /// #810: the launch arguments set the hooks; without them nothing waits,
+    /// is staged or fails.
+    func test_forUITests_readsTheImageHooks() throws {
+        let plain = try XCTUnwrap(FakeRecordAlbumLibrary.forUITests(arguments: ["-UITestRecordPhotos", "2"], environment: [:]))
+        XCTAssertEqual(plain.displayImageDelay, 0)
+        XCTAssertFalse(plain.servesLowResolutionFirst)
+        XCTAssertNil(plain.displayImageFailure)
+        let hooked = try XCTUnwrap(FakeRecordAlbumLibrary.forUITests(
+            arguments: ["-UITestRecordPhotos", "2", "-UITestImageDelay", "2.5", "-UITestImageLowResFirst", "-UITestImageFailure"],
+            environment: [:]))
+        XCTAssertEqual(hooked.displayImageDelay, 2.5)
+        XCTAssertTrue(hooked.servesLowResolutionFirst)
+        XCTAssertEqual(hooked.displayImageFailure, .imageUnavailable)
+    }
+
     private func requestImages(_ library: FakeRecordAlbumLibrary) async throws {
         _ = await library.thumbnail(id: "a", targetSize: CGSize(width: 10, height: 10))
         _ = await library.thumbnail(id: "b", targetSize: CGSize(width: 20, height: 30))

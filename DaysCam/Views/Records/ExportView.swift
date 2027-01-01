@@ -17,7 +17,7 @@ struct ExportView: View {
     @StateObject private var model: ExportModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
-    @State private var previewImage: UIImage?
+    @StateObject private var previewLoader = DisplayImageLoader()
 
     /// The preview's share of the screen width (FR-19.2).
     static let previewWidthRatio: CGFloat = 0.52
@@ -41,7 +41,7 @@ struct ExportView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let previewSize = Self.previewSize(in: proxy.size, imageSize: previewImage?.size)
+            let previewSize = Self.previewSize(in: proxy.size, imageSize: previewLoader.image?.size)
             let tabBarHeight = CameraScreenLayoutMetrics.defaultPanelTabBarHeight
             let sheetChrome = StylePanelSheet<ExportModel>.chromeHeight(tabBarHeight: tabBarHeight)
             let room = proxy.size.height - Self.headerHeight - previewSize.height
@@ -75,7 +75,8 @@ struct ExportView: View {
         .preferredColorScheme(.light)
         .task(id: displayScale) {
             let side = UIScreen.main.bounds.width * Self.previewWidthRatio * displayScale * 2
-            previewImage = await model.previewImage(targetSize: CGSize(width: side, height: side))
+            await previewLoader.load(subject: model.photo.id,
+                                     updates: model.previewImageUpdates(targetSize: CGSize(width: side, height: side)))
         }
     }
 
@@ -152,11 +153,13 @@ struct ExportView: View {
     // MARK: - Preview (FR-19.2, FR-19.3)
 
     /// The photo with the overlay drawn live, so a panel change shows at once
-    /// and the text can be dragged here (FR-19.3).
+    /// and the text can be dragged here (FR-19.3). While the photo loads: a
+    /// low-resolution stand-in if there is one, else a spinner after 0.3
+    /// seconds; 無法載入照片 when it cannot load (#810).
     private func preview(size: CGSize) -> some View {
         ZStack {
             Color.black.opacity(0.8)
-            if let previewImage {
+            if let previewImage = previewLoader.image {
                 Image(uiImage: previewImage)
                     .resizable()
                     .scaledToFill()
@@ -164,6 +167,8 @@ struct ExportView: View {
                     .clipped()
                     .accessibilityHidden(true)
             }
+            // Under the text, which stays draggable; on the dark backing.
+            ImageLoadStatusView(loader: previewLoader, color: CameraTheme.inkOnPhoto, identifierPrefix: "exportPreview")
             if let profile = model.profile, let text = model.overlayText {
                 OverlayTextView(text: text,
                                 style: profile.style,

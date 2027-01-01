@@ -3,6 +3,14 @@ import UIKit
 import XCTest
 @testable import DaysCam
 
+/// The images a stand-in `bake` or `save` was handed, from any thread.
+private final class ImageBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [UIImage] = []
+    var images: [UIImage] { lock.lock(); defer { lock.unlock() }; return stored }
+    func append(_ image: UIImage) { lock.lock(); stored.append(image); lock.unlock() }
+}
+
 /// #647 acceptance 4 and 5: what the pipeline bakes, where it saves, and how
 /// it fails.
 @MainActor
@@ -58,6 +66,43 @@ final class PhotoExportPipelineTests: XCTestCase {
         XCTAssertEqual(call.filmDate, PhotoDetailModel.filmDateStamp(
             for: profile, creationDate: try XCTUnwrap(photo.creationDate), calendar: calendar))
         XCTAssertEqual(call.imageSize, CGSize(width: 300, height: 400), "the full original, not the display image")
+    }
+
+    /// #810-2: after the screen has read the photo in two deliveries, the
+    /// export still bakes and saves the `fullImage` original itself, never
+    /// the stand-in or the screen-sized image, and asks for no more of them.
+    func testBakesOnlyTheFullImageAfterAStagedScreenRead() async throws {
+        let photo = photo(day: 10)
+        let library = FakeRecordAlbumLibrary(assets: [.init(id: photo.id, creationDate: photo.creationDate)])
+        library.servesLowResolutionFirst = true
+        let shown = await library.displayImageUpdates(id: photo.id, targetSize: CGSize(width: 240, height: 320)).collected()
+        XCTAssertEqual(shown.updates.map(\.isFinal), [false, true], "the screen got both")
+
+        let bakedBox = ImageBox()
+        let savedBox = ImageBox()
+        let pipeline = PhotoExportPipeline(library: library, calendar: calendar,
+                                           bake: { image, _, _, _, _, _, _, _ in
+                                               bakedBox.append(image)
+                                               return image
+                                           },
+                                           save: { image, completion in
+                                               savedBox.append(image)
+                                               completion(.success("new"))
+                                           })
+        let result = await pipeline.export(photo: photo, profile: profile(), resolveFont: { _ in .pingFang })
+        let baked = bakedBox.images
+        let saved = savedBox.images
+
+        XCTAssertNoThrow(try result.get())
+        XCTAssertEqual(library.fullImageRequests, [photo.id], "2 one original, read once")
+        XCTAssertEqual(library.displayImageRequests.count, 1, "2 the export asks for no screen image")
+        XCTAssertEqual(baked.count, 1)
+        XCTAssertEqual(baked.first?.size, CGSize(width: 64, height: 64), "2 the fake's original")
+        for update in shown.updates {
+            XCTAssertFalse(baked.contains { $0 === update.image }, "2 a screen image was baked")
+            XCTAssertFalse(saved.contains { $0 === update.image }, "2 a screen image was saved")
+            XCTAssertNotEqual(update.image.size, baked.first?.size)
+        }
     }
 
     /// With `hidesText` the bake gets empty text and no film date stamp:

@@ -227,6 +227,29 @@ final class ExportModelTests: XCTestCase {
 
     // MARK: Header
 
+    /// #810-6: the preview's image comes as the library delivers it, the
+    /// stand-in first; a photo that cannot load throws. No original is read.
+    func testPreviewImageIsStagedAndFailureThrows() async throws {
+        let (store, profile) = try makeStore()
+        let photo = photo()
+        let fake = FakeRecordAlbumLibrary(assets: [.init(id: photo.id, creationDate: photo.creationDate)])
+        fake.servesLowResolutionFirst = true
+        let model = ExportModel(profileID: profile.id, photo: photo, store: store, library: fake,
+                                editor: makeEditor(store: store, profile: profile), calendar: calendar,
+                                resolveFont: { _ in .pingFang })
+        let target = CGSize(width: 160, height: 160)
+        let read = await model.previewImageUpdates(targetSize: target).collected()
+        XCTAssertNil(read.error)
+        XCTAssertEqual(read.updates.map(\.isFinal), [false, true])
+        XCTAssertEqual(read.updates.last?.image.size, target)
+
+        fake.displayImageFailure = .imageUnavailable
+        let failed = await model.previewImageUpdates(targetSize: target).collected()
+        XCTAssertEqual(failed.updates.map(\.isFinal), [false])
+        XCTAssertEqual(failed.error as? RecordAlbumError, .imageUnavailable, "6")
+        XCTAssertEqual(fake.fullImageRequests, [])
+    }
+
     /// 11: the subtitle names the record and says the style applies to all.
     func testSubtitleNamesTheRecord() throws {
         let (store, profile) = try makeStore()

@@ -326,6 +326,62 @@ final class BatchExportModelTests: XCTestCase {
         XCTAssertEqual(store.profiles.first { $0.id == profile.id }?.fallbackAssetIDs, ["p5"])
     }
 
+    /// #810-2: the carousel reads each photo in two deliveries and marks
+    /// both; the export that follows bakes only the `fullImage` originals,
+    /// and the export itself asks the library for no screen image.
+    func testPreviewIsStagedAndTheExportBakesOnlyTheOriginals() async throws {
+        let (store, profile) = try makeStore()
+        let photos = [photo(5), photo(6)]
+        let library = wallLibrary(days: [5, 6])
+        library.servesLowResolutionFirst = true
+        let previewBakes = ExportBakeRecorder()
+        let exportBakes = ExportBakeRecorder()
+        let pipeline = PhotoExportPipeline(library: library, calendar: calendar,
+                                           bake: { exportBakes.bake($0, $1, $2, $3, $4, $5, $6, $7) },
+                                           save: { _, completion in completion(.success("new")) })
+        let batch = makeBatch(photos, store: store, profile: profile, library: library, bake: previewBakes,
+                              export: BatchExportModel.pipelineExport(pipeline, resolveFont: { _ in .pingFang }))
+
+        let shown = try XCTUnwrap(batch.previewPhoto)
+        let preview = await batch.previewImageUpdates(for: shown, targetSize: CGSize(width: 240, height: 240)).collected()
+        XCTAssertNil(preview.error)
+        XCTAssertEqual(preview.updates.map(\.isFinal), [false, true], "the stand-in, then the final image")
+        XCTAssertEqual(previewBakes.calls.map(\.imageSize),
+                       [CGSize(width: 30, height: 30), CGSize(width: 240, height: 240)], "both are marked")
+        XCTAssertTrue(previewBakes.calls.allSatisfy { $0.text.contains("第 5 天") })
+        XCTAssertEqual(library.fullImageRequests, [], "a preview reads no original")
+        let screenReads = library.displayImageRequests.count
+
+        let finished = outcomes(of: batch)
+        batch.start()
+        await batch.waitForRun()
+
+        XCTAssertEqual(finished(), [.allSaved(count: 2)])
+        XCTAssertEqual(library.fullImageRequests, ["p5", "p6"], "2")
+        XCTAssertEqual(library.displayImageRequests.count, screenReads, "2 the export reads no screen image")
+        XCTAssertEqual(exportBakes.calls.map(\.imageSize), Array(repeating: CGSize(width: 64, height: 64), count: 2),
+                       "2 only the fake's originals are baked")
+        XCTAssertEqual(previewBakes.calls.count, 2, "the export does not go through the preview's bake")
+    }
+
+    /// #810-6: the carousel's read throws when the photo cannot load, after
+    /// the stand-in if there was one; the export is still there to press.
+    func testPreviewFailureThrowsAndLeavesTheExportPressable() async throws {
+        let (store, profile) = try makeStore()
+        let library = wallLibrary(days: [5])
+        library.displayImageFailure = .imageUnavailable
+        let fake = FakeBatchExport()
+        let batch = makeBatch([photo(5)], store: store, profile: profile, library: library, export: fake.asExport)
+        let shown = try XCTUnwrap(batch.previewPhoto)
+        let preview = await batch.previewImageUpdates(for: shown, targetSize: CGSize(width: 240, height: 240)).collected()
+        XCTAssertTrue(preview.updates.isEmpty)
+        XCTAssertEqual(preview.error as? RecordAlbumError, .imageUnavailable, "6")
+        XCTAssertEqual(batch.phase, .preview, "the sheet is still on its preview")
+        batch.start()
+        await batch.waitForRun()
+        XCTAssertEqual(fake.calls, ["p5"], "6 匯出 still runs")
+    }
+
     /// 5: the injected export never overlaps either, and keeps wall order.
     func testExportsOneAtATimeInWallOrder() async throws {
         let (store, profile) = try makeStore()

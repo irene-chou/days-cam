@@ -74,6 +74,9 @@ enum PhotoZoom {
 /// and hands the swipe to the pager at 1× by itself.
 struct ZoomableImageView: UIViewRepresentable {
     let image: UIImage
+    /// Whether `image` is the final one, not the low-resolution stand-in
+    /// shown while it loads (#810).
+    var isFinal = true
     /// Whether this page is the one on screen; any other page goes back to 1×.
     let isCurrent: Bool
     /// 減少動態效果: the double tap then zooms without animation.
@@ -89,6 +92,7 @@ struct ZoomableImageView: UIViewRepresentable {
         view.reducesMotion = reducesMotion
         view.onZoomSettled = onZoomSettled
         view.setImage(image)
+        view.isLowResolution = !isFinal
         if !isCurrent { view.resetZoom(animated: false) }
     }
 }
@@ -100,6 +104,11 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
     let imageView = UIImageView()
     var reducesMotion = false
     var onZoomSettled: ((CGFloat) -> Void)?
+    /// The photo is the low-resolution stand-in of one still loading (#810):
+    /// VoiceOver, and UI tests, read that in the image's value.
+    var isLowResolution = false {
+        didSet { if isLowResolution != oldValue { updateAccessibilityValue() } }
+    }
 
     /// The bounds the photo was last fitted to.
     private var fittedBounds = CGSize.zero
@@ -233,10 +242,24 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
     private func settle() {
         updatePagerLock()
         let scale = PhotoZoom.clamped(zoomScale)
-        imageView.accessibilityValue = PhotoZoom.isZoomed(scale)
-            ? String(format: "%g 倍", Double((scale * 10).rounded() / 10)) : nil
+        updateAccessibilityValue()
         // Deferred: this may run inside a SwiftUI update.
         DispatchQueue.main.async { [weak self] in self?.onZoomSettled?(scale) }
+    }
+
+    /// The image's value: the scale while zoomed, and that it is a
+    /// low-resolution preview while the final image loads.
+    private func updateAccessibilityValue() {
+        imageView.accessibilityValue = Self.accessibilityValue(scale: PhotoZoom.clamped(zoomScale),
+                                                               isLowResolution: isLowResolution)
+    }
+
+    /// "2 倍", "低解析度預覽" or both; `nil` for the final image at 1×.
+    static func accessibilityValue(scale: CGFloat, isLowResolution: Bool) -> String? {
+        var parts: [String] = []
+        if PhotoZoom.isZoomed(scale) { parts.append(String(format: "%g 倍", Double((scale * 10).rounded() / 10))) }
+        if isLowResolution { parts.append(DisplayImageLoader.lowResolutionValue) }
+        return parts.isEmpty ? nil : parts.joined(separator: "，")
     }
 
     /// While zoomed a sideways drag moves the photo, even at its edge, so the

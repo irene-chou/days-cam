@@ -32,6 +32,32 @@ enum RecordAlbumError: Error, Equatable {
     /// An earlier album creation for the record timed out and may still
     /// finish; a second one would duplicate it (#663).
     static let albumCreationPending = RecordAlbumError.failed("相簿還在建立中，請稍後再試。")
+
+    /// The library could not produce the image, as when an iCloud original
+    /// cannot be downloaded.
+    static let imageUnavailable = RecordAlbumError.failed("無法載入照片")
+}
+
+/// One delivery of an image read for the screen (#810).
+///
+/// Never a source for exporting or baking: those only take `fullImage`.
+struct DisplayImageUpdate {
+    let image: UIImage
+    /// `false` for the low-resolution stand-in that may come first; only the
+    /// last delivery of a read is final.
+    let isFinal: Bool
+}
+
+/// What one `PHImageManager` callback means to a read for the screen (#810).
+enum DisplayImageDelivery: Equatable {
+    /// A low-resolution stand-in; the final image is still to come.
+    case lowResolution
+    /// The image asked for; nothing follows.
+    case final
+    /// No image will come.
+    case failed
+    /// Nothing to show yet; more callbacks follow.
+    case pending
 }
 
 /// How a read is served for a given `.readWrite` status (PRD §7.3).
@@ -74,6 +100,16 @@ enum RecordAlbumLogic {
             case let (l?, r?): return l == r ? lhs.id < rhs.id : l < r
             }
         }
+    }
+
+    /// Reads one callback of an opportunistic `PHImageManager` request: an
+    /// error or a cancel ends the read even when a degraded image came with
+    /// it, and a callback that is not degraded is the last one.
+    static func displayDelivery(hasImage: Bool, isDegraded: Bool, isCancelled: Bool,
+                                hasError: Bool) -> DisplayImageDelivery {
+        if isCancelled || hasError { return .failed }
+        if isDegraded { return hasImage ? .lowResolution : .pending }
+        return hasImage ? .final : .failed
     }
 }
 
@@ -132,6 +168,14 @@ protocol RecordAlbumLibrary {
     func thumbnail(id: String, targetSize: CGSize) async -> UIImage?
     /// A screen-sized image for the viewer.
     func displayImage(id: String, targetSize: CGSize) async -> UIImage?
+    /// The screen-sized image in up to two deliveries, so something shows
+    /// while an iCloud original downloads (#810): a low-resolution stand-in
+    /// first when the library has one (`isFinal` false), then the final
+    /// image, after which the stream finishes. A read that cannot produce
+    /// the final image finishes by throwing, which tells a failure from a
+    /// read that is still going. For the screen only; exporting takes
+    /// `fullImage`.
+    func displayImageUpdates(id: String, targetSize: CGSize) -> AsyncThrowingStream<DisplayImageUpdate, Error>
     /// The original-quality image, downloading from iCloud if needed;
     /// `progress` reports 0...1.
     func fullImage(id: String, progress: @escaping @Sendable (Double) -> Void) async throws -> UIImage
@@ -143,6 +187,21 @@ extension RecordAlbumLibrary {
     func loadUserAlbums() async -> [AlbumSummary] { userAlbums() }
 
     func startCaching(ids: [String], targetSize: CGSize) {}
+
+    /// Test doubles without a stand-in deliver `displayImage` once, as final.
+    func displayImageUpdates(id: String, targetSize: CGSize) -> AsyncThrowingStream<DisplayImageUpdate, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task { @MainActor in
+                if let image = await displayImage(id: id, targetSize: targetSize) {
+                    continuation.yield(DisplayImageUpdate(image: image, isFinal: true))
+                    continuation.finish()
+                } else {
+                    continuation.finish(throwing: RecordAlbumError.imageUnavailable)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
 
     func albumTitle(identifier: String?) -> String? {
         guard let identifier else { return nil }
@@ -415,6 +474,44 @@ final class SystemRecordAlbumLibrary: RecordAlbumLibrary {
         try? await request(id: id, targetSize: targetSize, contentMode: .aspectFit, progress: nil)
     }
 
+    /// Opportunistic, so the degraded image PhotoKit has at hand is passed
+    /// on instead of dropped; the final one follows, from iCloud if need be.
+    func displayImageUpdates(id: String, targetSize: CGSize) -> AsyncThrowingStream<DisplayImageUpdate, Error> {
+        AsyncThrowingStream { continuation in
+            guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+                continuation.finish(throwing: RecordAlbumError.notFound)
+                return
+            }
+            let options = PHImageRequestOptions()
+            options.deliveryMode = .opportunistic
+            options.isNetworkAccessAllowed = true
+            options.resizeMode = .fast
+            let handle = RecordImageRequestHandle()
+            continuation.onTermination = { _ in handle.cancel() }
+            let requestID = PHImageManager.default().requestImage(
+                for: asset, targetSize: targetSize, contentMode: .aspectFit, options: options
+            ) { image, info in
+                let delivery = RecordAlbumLogic.displayDelivery(
+                    hasImage: image != nil,
+                    isDegraded: (info?[PHImageResultIsDegradedKey] as? Bool) == true,
+                    isCancelled: (info?[PHImageCancelledKey] as? Bool) == true,
+                    hasError: info?[PHImageErrorKey] != nil)
+                switch (delivery, image) {
+                case let (.lowResolution, image?):
+                    continuation.yield(DisplayImageUpdate(image: image, isFinal: false))
+                case let (.final, image?):
+                    continuation.yield(DisplayImageUpdate(image: image, isFinal: true))
+                    continuation.finish()
+                case (.pending, _):
+                    break
+                default:
+                    continuation.finish(throwing: RecordAlbumError.imageUnavailable)
+                }
+            }
+            handle.start(requestID)
+        }
+    }
+
     func fullImage(id: String, progress: @escaping @Sendable (Double) -> Void) async throws -> UIImage {
         try await request(id: id, targetSize: PHImageManagerMaximumSize, contentMode: .default, progress: progress)
     }
@@ -457,7 +554,7 @@ final class SystemRecordAlbumLibrary: RecordAlbumLibrary {
         } onCancel: {
             handle.cancel()
         }
-        guard let image else { throw RecordAlbumError.failed("無法載入照片") }
+        guard let image else { throw RecordAlbumError.imageUnavailable }
         return image
     }
 }
