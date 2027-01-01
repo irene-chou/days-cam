@@ -48,8 +48,9 @@ final class SystemAlbumLoadMeasurementTests: XCTestCase {
     /// the album holding every photo, creating it on first use.
     private func fixture() async throws -> Fixture {
         try XCTSkipUnless(PerformanceMeasurement.isEnabled, PerformanceMeasurement.skipMessage)
-        try XCTSkipUnless(library.authorizationStatus() == .authorized,
-                          "Grant photo access with simctl first; this test never asks.")
+        let status = library.authorizationStatus()
+        try XCTSkipUnless(status == .authorized,
+                          "Photo access is \(status.rawValue), not full: grant it with simctl first; this test never asks.")
         if let cached = Self.cached { return cached }
         var ids: [String] = []
         PHAsset.fetchAssets(with: .image, options: nil).enumerateObjects { asset, _, _ in
