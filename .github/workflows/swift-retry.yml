@@ -1,0 +1,36 @@
+# Re-runs a nightly `Swift` run once when a shard was cancelled because no runner picked it up (#822).
+# Lives in its own workflow because a run cannot re-run itself while it is still in progress.
+# On the second attempt swift.yml's `report` job writes "沒有跑到" to the run summary if it is cancelled again.
+
+name: Swift nightly retry
+
+on:
+  workflow_run:
+    workflows: [ "Swift" ]
+    types: [ completed ]
+    branches: [ "main" ]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: re-run cancelled shards
+    if: github.event.workflow_run.event == 'schedule' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+    - name: Re-run when a shard was cancelled
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+      run: |
+        CANCELLED=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" \
+          --jq '[.jobs[] | select((.name | startswith("test (")) and .conclusion == "cancelled") | .name] | join("、")')
+        if [ -z "$CANCELLED" ]; then
+          echo "沒有被取消的分片，不重跑。" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        echo "被取消的分片：${CANCELLED}。重跑一次（失敗的分片會一併重跑）。" >> "$GITHUB_STEP_SUMMARY"
+        gh run rerun "$RUN_ID" --repo "$REPO" --failed
