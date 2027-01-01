@@ -31,6 +31,8 @@ struct RulesTabView: View {
 
     /// Minimum height of a row; also the height of the edit page's action rows.
     static let rowMinHeight: CGFloat = 48
+    /// Minimum height of a 單位 checkbox, the smallest comfortable tap target.
+    static let unitCheckboxMinHeight: CGFloat = 44
     /// Corner radius of the grouped block.
     static let blockCornerRadius: CGFloat = 12
     /// Horizontal inset of row content inside the grouped block.
@@ -300,7 +302,9 @@ struct RulesTabView: View {
                     .scaleEffect(bouncingUnit == unit ? 1.3 : 1)
                 Text(unitName(unit)).font(.subheadline).foregroundColor(CameraTheme.ink)
             }
-            .frame(minHeight: 36)
+            // The tap target's floor at every text size; the text alone only
+            // reaches it at the largest sizes (#751, #815).
+            .frame(minHeight: Self.unitCheckboxMinHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
