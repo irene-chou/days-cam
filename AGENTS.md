@@ -17,7 +17,7 @@
 
 ## 任務與 Git【硬規則】
 
-- 一張任務卡須有目標、可執行的驗收標準、依賴；每個 PR 做一件事，描述改了什麼、為什麼、怎麼驗證。
+- 一張任務卡須有目標、可執行的驗收標準、依賴；每個 PR 做一件事，描述改了什麼、為什麼、怎麼驗證。例外：符合「小修快速通道」的同類小修可併成一張 PR，驗收逐項分列。
 - 分支 `feature/`、`fix/`、`chore/`、`docs/`；禁止直接 push main，一律 PR。commit 首行簡短明確。
 - PR 一律先開 draft；A 級自驗全過、描述補齊（驗收對照、假設、下游預告）後才 `gh pr ready` 送審。draft 不跑 review、不可合併。
 - 各角色用自己的 worktree、模擬器與 DerivedData；操作見 [開發](docs/WORKFLOW.md#開發)。只改擁有的檔案，跨所有權先交 Lead 協調；QA 不改產品程式碼。
@@ -33,6 +33,11 @@
 - 額度不足例外：`risk:high` 卡因一家額度用完無法取得兩家 approve 時，可加 `quota-fallback` label，改為有額度那家的 approve 即可，不需人類另外同意，由 Lead 記錄；`qa=success` 不可省略。
 - `qa` 只代表獨立 qa agent 是否完成驗收。只有 `risk:high` label 的 PR 需要 qa：Action 設 pending，由 qa agent 對實際驗證的 SHA 設 success（A 級全過、B′ 對照完成）或 failure；新 push 重設 pending 需重驗。其他 PR 由 Action 自動設 success「免 qa」，不卡合併。
 - `needs-human`：凡需要人類過目或驗證就加——B 級實機、B′ 截圖確認、爭議裁決（含開發者駁回 reviewer 條目、規格矛盾）、三輪未收斂。人類回覆後由 Lead 記到 PR 並移除。人類親自合併帶有 `needs-human` 的 PR，視為已確認 PR 上列出的全部待確認項目（截圖、實機、裁決），不必先移除 label；Lead 在合併後收尾時留言記錄並移除（2026-12-31 人類裁定，#790）。因此 Lead 交人類合併前，必須已把待確認項目與截圖連結列在 PR 上；agent 不因此取得合併權限。
+- 小修快速通道（2027-01-02 人類裁定）：帶 `fast-track` label 且下列條件**全部**成立的 PR，Lead 留完 gate 核對後可自行 `gh pr merge --squash --delete-branch`，不必等人類；任何一條不成立就照一般流程等人類合併。
+  1. 不是 `risk:high`、不是 `release/*`，沒有 `needs-human`：沒有 B 級實機、沒有要人類看的 B′ 截圖、沒有待裁決。
+  2. 只改文件或測試；或產品程式碼的增刪合計 20 行以內、不新增產品檔案，且有自動測試直接守著這個改動。
+  3. 最新 commit 的相關測試全過（不是在主機超載時跑的）、review gate 已滿足、沒有未處理的必修、沒有被權限擋下後繞過的動作。
+  4. 合併後 Lead 在 PR 留言記錄「快速通道合併」與對照的條件，並回報人類。人類可隨時移除 `fast-track` label 收回；合併指令被權限擋下就不繞過，改交人類。
 - 必修逐條修正或附理由交 Lead；同 PR 三輪未收斂就停止往返並加 `needs-human`。
 - review 回覆、status 指令、`qa-screenshots` 孤兒分支及人工確認方式見 [WORKFLOW](docs/WORKFLOW.md#review)；開始 review／QA／合併前必讀對應段落。
 
