@@ -366,6 +366,8 @@ struct PhotoWallView: View {
         case let .began(point):
             guard let index = slide.index(at: point, in: model.photoIDs, tolerance: side) else { return false }
             isSliding = true
+            // The edge scrolling of a slide is the user's scrolling too (#827).
+            staysOnNewest = false
             slide.finger = point
             model.beginDrag(at: index)
             slide.startAutoScroll { [model] in
