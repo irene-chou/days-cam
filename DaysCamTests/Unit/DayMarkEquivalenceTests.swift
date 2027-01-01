@@ -287,6 +287,67 @@ final class DayMarkEquivalenceTests: XCTestCase {
         XCTAssertGreaterThan(missing, 100, "cases without one")
     }
 
+    // MARK: - Marks are computed when read, once a day
+
+    private func wallPhotos() throws -> (photos: [RecordPhoto], profile: CameraProfile) {
+        let morning = try XCTUnwrap(DateFixture.date(2026, 3, 5, hour: 8))
+        let night = try XCTUnwrap(DateFixture.date(2026, 3, 5, hour: 23, minute: 59, second: 59))
+        let nextDay = try XCTUnwrap(DateFixture.date(2026, 3, 6))
+        let before = try XCTUnwrap(DateFixture.date(2026, 2, 27, hour: 12))
+        let photos = [RecordPhoto(id: "undated", creationDate: nil), RecordPhoto(id: "before", creationDate: before),
+                      RecordPhoto(id: "morning", creationDate: morning), RecordPhoto(id: "night", creationDate: night),
+                      RecordPhoto(id: "next", creationDate: nextDay)]
+        return (photos, CameraProfile(name: "小寶", startDate: DateFixture.components(2026, 3, 1),
+                                      displayUnits: [.week, .day]))
+    }
+
+    func testBuildingTheWallComputesNoMarkAndReadingComputesOneADay() throws {
+        let (photos, profile) = try wallPhotos()
+        let sections = PhotoWallModel.sections(for: photos, profile: profile, calendar: DateFixture.taipei)
+        XCTAssertEqual(sections.map(\.title), ["日期不明", "2026 年 2 月", "2026 年 3 月"])
+        let cells = sections.flatMap(\.cells)
+        let cache = try XCTUnwrap(cells.first).marks
+        XCTAssertTrue(cells.allSatisfy { $0.marks === cache }, "one cache for the whole wall")
+        XCTAssertEqual(cache.computedDayCount, 0, "nothing computed until a cell is read")
+
+        XCTAssertEqual(cells[2].dayTexts, ["5 天"])
+        XCTAssertEqual(cache.computedDayCount, 1)
+        XCTAssertEqual(cells[3].dayTexts, ["5 天"], "the same day, to its last second")
+        XCTAssertFalse(cells[3].isBeforeStart)
+        XCTAssertEqual(cache.computedDayCount, 1, "shared with the morning's photo")
+        XCTAssertEqual(cells[4].dayTexts, ["6 天"])
+        XCTAssertEqual(cells[1].dayTexts, ["前 2 天"])
+        XCTAssertTrue(cells[1].isBeforeStart)
+        XCTAssertEqual(cells[0].dayTexts, ["日期不明"])
+        XCTAssertFalse(cells[0].isBeforeStart)
+        XCTAssertEqual(cache.computedDayCount, 3, "a photo without a date is not a day")
+    }
+
+    /// Cells compare as when they stored their texts: by id and mark.
+    func testCellsCompareByIdAndMarkAcrossWalls() throws {
+        let (photos, profile) = try wallPhotos()
+        let calendar = DateFixture.taipei
+        let wall = PhotoWallModel.sections(for: photos, profile: profile, calendar: calendar)
+        XCTAssertEqual(wall, PhotoWallModel.sections(for: photos, profile: profile, calendar: calendar))
+
+        var renamed = profile
+        renamed.name = "大寶"
+        XCTAssertEqual(wall, PhotoWallModel.sections(for: photos, profile: renamed, calendar: calendar),
+                       "the name is not part of a mark")
+        var recounted = profile
+        recounted.countingRule = .dayZero
+        XCTAssertNotEqual(wall, PhotoWallModel.sections(for: photos, profile: recounted, calendar: calendar))
+
+        let cells = wall.flatMap(\.cells)
+        XCTAssertNotEqual(cells[2], cells[3], "different photos")
+        let cache = cells[2].marks
+        XCTAssertEqual(PhotoWallModel.Cell(id: "a", creationDate: cells[2].creationDate, marks: cache),
+                       PhotoWallModel.Cell(id: "a", creationDate: cells[3].creationDate, marks: cache),
+                       "another moment of the same day reads the same")
+        XCTAssertNotEqual(PhotoWallModel.Cell(id: "a", creationDate: cells[3].creationDate, marks: cache),
+                          PhotoWallModel.Cell(id: "a", creationDate: cells[4].creationDate, marks: cache))
+    }
+
     // MARK: - What the day-keyed cache rests on
 
     /// #813 做法 1: under one profile a mark depends only on which calendar
