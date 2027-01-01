@@ -1,11 +1,17 @@
 import XCTest
 
-/// #650／#679: the batch export sheet (acceptance 1, 4, 6, 14; #679-8). With
+/// #650／#679: the batch export sheet (acceptance 1, 4, 6, 14; #679-8), and
+/// that its preview fits the sheet (#820). With
 /// `DAYSCAM_UI_SHOT_DIR` in the test runner's environment the B′ screenshots
 /// are also written there for the PR.
 final class BatchExportUITests: XCTestCase {
     /// 44pt rows; the sheet reports its frames about 4% smaller (a sheet scale in the simulator).
     private static let minTapHeight: CGFloat = 42
+    /// #820: the preview photo is not drawn shorter than this.
+    private static let minPreviewHeight: CGFloat = 160
+    /// The preview's paddings above the title and under 取消.
+    private static let topPadding: CGFloat = 24
+    private static let bottomPadding: CGFloat = 12
 
     private var app: XCUIApplication!
 
@@ -70,6 +76,67 @@ final class BatchExportUITests: XCTestCase {
         XCTAssertTrue(element("batchExportSheet").waitForExistence(timeout: 5))
     }
 
+    /// Opens the viewer on the newest photo and presses its 匯出.
+    private func openPreviewOfOne() {
+        let photo = app.descendants(matching: .any).matching(identifier: "photoCell").element(boundBy: 4)
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        photo.tap()
+        XCTAssertTrue(element("photoDetailExportButton").waitForExistence(timeout: 5))
+        element("photoDetailExportButton").tap()
+        XCTAssertTrue(element("batchExportSheet").waitForExistence(timeout: 5))
+    }
+
+    /// #820: the whole preview is inside the sheet, under the grabber and
+    /// clear of the bottom edge, and the photo keeps 3:4 at `minPreviewHeight`
+    /// or taller. Takes the screenshot `name` first, and writes the frames
+    /// beside it.
+    ///
+    /// `batchExportSheet` reports a frame that stretches down over content
+    /// hanging out of it, so being inside it is not enough: the paddings above
+    /// the title and under 取消 have to be there too.
+    private func assertPreviewFits(_ name: String, multiple: Bool,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        sleep(1)
+        var identifiers = ["batchExportTitle", "batchExportPreview", "exportHideTextButton", "batchExportStyleLink",
+                           "batchExportStartButton", "batchExportCancelButton"]
+        if multiple { identifiers.append("batchExportPosition") }
+        let sheet = element("batchExportSheet").frame
+        let frames = identifiers.map { id in (id, element(id).exists ? element(id).frame : CGRect.null) }
+        record(name, frames: [("batchExportSheet", sheet), ("screen", app.frame)] + frames)
+        shot(name)
+        XCTAssertTrue(app.frame.contains(sheet), "\(name): the sheet \(sheet) is on screen", file: file, line: line)
+        for (id, frame) in frames {
+            XCTAssertFalse(frame.isNull, "\(name): \(id) is up", file: file, line: line)
+            XCTAssertTrue(sheet.contains(frame), "\(name): \(id) \(frame) in \(sheet)", file: file, line: line)
+        }
+        // The sheet is drawn inset from the screen's sides, its content scaled to match.
+        let scale = sheet.width / app.frame.width
+        let title = element("batchExportTitle").frame
+        XCTAssertGreaterThan(title.minY, sheet.minY + 10, "\(name): the title is below the grabber", file: file, line: line)
+        XCTAssertEqual(title.minY - sheet.minY, Self.topPadding * scale, accuracy: 1,
+                       "\(name): the title \(title) keeps its place in \(sheet)", file: file, line: line)
+        let cancel = element("batchExportCancelButton").frame
+        XCTAssertGreaterThanOrEqual(sheet.maxY - cancel.maxY, Self.bottomPadding * scale - 1,
+                                    "\(name): 取消 \(cancel) is clear of the bottom of \(sheet)", file: file, line: line)
+        let preview = element("batchExportPreview").frame
+        XCTAssertGreaterThanOrEqual(preview.height / scale, Self.minPreviewHeight - 0.5,
+                                    "\(name): \(preview) at \(scale)", file: file, line: line)
+        XCTAssertEqual(preview.width, preview.height * 3 / 4, accuracy: 1, "\(name): 3:4 \(preview)", file: file, line: line)
+    }
+
+    /// Writes `frames` to `name.frames.txt` in the screenshot directory, for the PR.
+    private func record(_ name: String, frames: [(String, CGRect)]) {
+        guard let path = ProcessInfo.processInfo.environment["DAYSCAM_UI_SHOT_DIR"], !path.isEmpty else { return }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let lines = frames.map { id, frame in
+            frame.isNull ? "\(id) missing"
+                : String(format: "%@ x=%.1f y=%.1f w=%.1f h=%.1f", id, frame.minX, frame.minY, frame.width, frame.height)
+        }
+        try? lines.joined(separator: "\n").write(to: directory.appendingPathComponent("\(name).frames.txt"),
+                                                 atomically: true, encoding: .utf8)
+    }
+
     /// 1, 4, 14: five ticked with one 日期不明: 匯出 4 張新照片 and the skip
     /// line; the carousel steps; 調整文字樣式 opens the style page whose
     /// checkmark comes back to the sheet; 取消 keeps the selection.
@@ -93,14 +160,7 @@ final class BatchExportUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(hide.frame.height, Self.minTapHeight, "#698-1 隱藏文字 hit area")
         XCTAssertGreaterThanOrEqual(style.frame.height, Self.minTapHeight, "#698-1 調整文字樣式 hit area")
         XCTAssertLessThanOrEqual(hide.frame.maxY, style.frame.minY + 0.5, "#698-1 no overlap")
-        sleep(1)
-        // #679: the whole preview fits, on an iPhone SE too.
-        let sheet = element("batchExportSheet").frame
-        for id in ["batchExportTitle", "exportHideTextButton", "batchExportStyleLink", "batchExportStartButton", "batchExportCancelButton"] {
-            XCTAssertTrue(sheet.contains(element(id).frame), "\(id) \(element(id).frame) in \(sheet)")
-        }
-        XCTAssertGreaterThan(element("batchExportTitle").frame.minY, sheet.minY + 10, "below the grabber")
-        shot("batch-export-preview")
+        assertPreviewFits("batch-export-preview", multiple: true)
 
         // #679-8: 隱藏文字 on the batch sheet too.
         hide.tap()
@@ -186,5 +246,42 @@ final class BatchExportUITests: XCTestCase {
         XCTAssertTrue(element("batchExportSheet").waitForExistence(timeout: 5))
         waitForLabel("exportHideTextButton", containing: "隱藏文字")
         XCTAssertTrue(element("exportHideTextButton").isEnabled)
+    }
+
+    // MARK: - #820: the preview fits the sheet
+
+    /// #820-1, 4: many photos, none skipped: the tallest preview without the skip line.
+    func test_820_1_previewOfManyPhotosFitsTheSheet() {
+        launchWall(photos: 5)
+        openPreviewOfAll()
+        waitForLabel("batchExportTitle", containing: "匯出 5 張新照片")
+        XCTAssertFalse(element("batchExportSkipped").exists)
+        assertPreviewFits("820-many", multiple: true)
+    }
+
+    /// #820-3: the viewer's one photo, without ‹ i／M ›.
+    func test_820_3_previewOfOnePhotoFitsTheSheet() {
+        launchWall(photos: 5)
+        openPreviewOfOne()
+        waitForLabel("batchExportTitle", containing: "匯出這張照片")
+        XCTAssertFalse(element("batchExportPosition").exists)
+        assertPreviewFits("820-one", multiple: false)
+    }
+
+    /// #820-6: the same while the one photo is still loading.
+    func test_820_6_previewFitsTheSheetWhileThePhotoLoads() {
+        launchWall(photos: 5, arguments: ["-UITestImageDelay", "8"])
+        openPreviewOfOne()
+        XCTAssertTrue(element("batchExportPreviewLoading").waitForExistence(timeout: 5))
+        assertPreviewFits("820-one-loading", multiple: false)
+        XCTAssertTrue(element("batchExportPreviewLoading").exists, "still loading when measured")
+    }
+
+    /// #820-6: and when the photos cannot load.
+    func test_820_6_previewFitsTheSheetWhenThePhotoCannotLoad() {
+        launchWall(photos: 5, arguments: ["-UITestImageFailure"])
+        openPreviewOfAll()
+        XCTAssertTrue(element("batchExportPreviewLoadFailed").waitForExistence(timeout: 10))
+        assertPreviewFits("820-many-failed", multiple: true)
     }
 }
