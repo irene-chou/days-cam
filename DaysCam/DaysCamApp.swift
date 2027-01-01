@@ -276,7 +276,7 @@ struct DaysCamApp: App {
     /// `-UITestSeedStartDate` has been applied there.
     static let uiTestSeedStartDateMarker = ".uitest-seed-start-date-applied"
 
-    /// Sets the start date of what `profileStore` holds to the day after
+    /// Sets the start date of what `profileStore` holds to the day given by
     /// `-UITestSeedStartDate` in `arguments`. Only the first launch on
     /// `directory` does it: a marker file keeps a relaunch from undoing a
     /// start date the test changed afterwards. A missing or malformed date
