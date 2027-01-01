@@ -91,6 +91,7 @@ swiftc -parse-as-library -o /tmp/generate-settings-acknowledgements \
 `testMeasure…` 測試（`BrowsePerformanceBaselineTests`、`AlbumLoadMeasurementTests`、`SystemAlbumLoadMeasurementTests`）平時 `XCTSkip`，不在一般 PR 必跑的範圍；改到照片牆、檢視頁、相簿清單的資料載入或 `ProfileStore` 寫入時，改動前後在同一台模擬器各跑一次比較。沒有存基準值，也沒有門檻。
 
 - 假圖庫（#773、#811）：`TEST_RUNNER_DAYSCAM_PERF=1` 放在 `xcodebuild test` 前面，加 `-only-testing:DaysCamTests/AlbumLoadMeasurementTests`。每個測試量 10 次，log 的 `measured [Clock Monotonic Time, s] average: …, relative standard deviation: …, values: […]` 就是結果。
+  - #813 起照片牆的天數標記是格子第一次被讀到才算（以日為鍵快取），`testMeasureSections…`、`testMeasureWallReload…` 量到的不含算文字；`…FirstScreenMarks` 量「建牆＋讀最新 30 格」。名稱以 `Reference` 結尾的是 #813 之前的算法（`DayMarkReference`，只存在測試裡），用來在同一次執行內做前後比較。
 - 真的 PhotoKit（#811，`SystemAlbumLoadMeasurementTests`）：用一台專用模擬器，量完刪掉。
   1. `xcrun simctl create "iPhone 17 perf<卡號>" …` 建立並開機；用 ImageIO 產生帶 EXIF 日期的小 JPEG（#811 的產生程式在該卡 PR 說明），`xcrun simctl addmedia <UUID> <檔案…>` 分批灌入（一次 500 張）。
   2. 先跑一次測試把 App 裝上去（會全部 skip），再給相簿完整權限；測試本身不會請求權限。`xcrun simctl privacy <UUID> grant photos com.irenechou.DaysCam` 在 iOS 26.3 模擬器沒有生效（App 讀到未決定，重開機後變拒絕）；#811 的做法是模擬器關機後改它自己的 TCC 資料庫再開機：`sqlite3 ~/Library/Developer/CoreSimulator/Devices/<UUID>/data/Library/TCC/TCC.db "update access set auth_value=2, auth_reason=4, auth_version=2 where service='kTCCServicePhotos' and client='com.irenechou.DaysCam'"`。只對用完即刪的專用模擬器這樣做。

@@ -155,7 +155,10 @@ struct DayCountCalculator {
     /// through untouched, so a stray `timeZone` still shifts the result. Only
     /// `ProfileStore` strips those. Sanitising here too would make TASK-03's
     /// 3.27 pass even with the stripping unimplemented (PRD §4.1).
-    private func startOfStartDate(_ startDate: DateComponents) -> Date? {
+    ///
+    /// Not private since #813: `ComparisonPicker` compares photos with this
+    /// one moment rather than counting days for each of them.
+    func startOfStartDate(_ startDate: DateComponents) -> Date? {
         guard startDate.year != nil, startDate.month != nil, startDate.day != nil else { return nil }
         guard let start = calendar.date(from: startDate) else { return nil }
         return calendar.startOfDay(for: start)
