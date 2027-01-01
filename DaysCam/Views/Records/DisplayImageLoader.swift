@@ -55,7 +55,7 @@ final class DisplayImageLoader: ObservableObject {
     func load(subject: String, updates: AsyncThrowingStream<DisplayImageUpdate, Error>) async {
         generation += 1
         let generation = generation
-        failed = false
+        if failed { failed = false }
 
         let timer = Task { [weak self, sleep] in
             await sleep(Self.spinnerDelay)
@@ -71,7 +71,7 @@ final class DisplayImageLoader: ObservableObject {
                 image = update.image
                 isFinal = update.isFinal
                 shownSubject = subject
-                showsSpinner = false
+                hideSpinner()
                 if update.isFinal { return }
             }
         } catch {
@@ -90,8 +90,13 @@ final class DisplayImageLoader: ObservableObject {
     private func fail(subject: String) {
         if shownSubject == subject, isFinal { return }
         clearImage()
-        showsSpinner = false
+        hideSpinner()
         failed = true
+    }
+
+    /// Published only when it changes, so a view is not redrawn for nothing.
+    private func hideSpinner() {
+        if showsSpinner { showsSpinner = false }
     }
 
     private func clearImage() {

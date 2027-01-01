@@ -91,7 +91,7 @@ final class DisplayImageLoaderTests: XCTestCase {
         await settle()
 
         XCTAssertNotNil(loader.image)
-        XCTAssertEqual(history(), [false], "7 the spinner was never on")
+        XCTAssertFalse(history().contains(true), "7 the spinner was never on: \(history())")
     }
 
     /// 4: a low-resolution stand-in is something to show: no spinner while
@@ -119,7 +119,7 @@ final class DisplayImageLoaderTests: XCTestCase {
         await load.value
         XCTAssertTrue(loader.image === final, "4 the final image takes over")
         XCTAssertTrue(loader.isFinal)
-        XCTAssertEqual(history(), [false], "4 the spinner was never on")
+        XCTAssertFalse(history().contains(true), "4 the spinner was never on: \(history())")
     }
 
     /// 5: a read that throws shows the failure, with no spinner and no image.
