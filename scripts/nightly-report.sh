@@ -13,7 +13,7 @@ TITLE_PREFIX="main 每晚測試失敗"
 RUN_URL="https://github.com/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT"
 SHORT_SHA="${HEAD_SHA:0:7}"
 TODAY=$(TZ=Asia/Taipei date +%Y-%m-%d)
-SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -57,10 +57,10 @@ CANCELLED=$(jq -r '[.[] | select(.conclusion == "cancelled") | .name] | join("�
       echo "被取消（排不到執行機）：${CANCELLED}。不算失敗、不開 issue；排程的 run 會由 \`swift-retry.yml\` 自動重跑一次。"
     fi
   fi
-} >> "$SUMMARY"
+} | tee -a "$SUMMARY"
 
 if [ "$(jq length <<<"$FAILED")" = 0 ]; then
-  echo "沒有新的失敗分片，不開 issue。" >> "$SUMMARY"
+  echo "沒有新的失敗分片，不開 issue。" | tee -a "$SUMMARY"
   exit 0
 fi
 
@@ -107,8 +107,8 @@ fi
 
 if [ -n "$EXISTING" ]; then
   gh issue comment "$EXISTING" --repo "$REPO" --body-file "$BODY"
-  echo "已有開著的 #${EXISTING}，改在那張留言。" >> "$SUMMARY"
+  echo "已有開著的 #${EXISTING}，改在那張留言。" | tee -a "$SUMMARY"
 else
   URL=$(gh issue create --repo "$REPO" --title "${TITLE_PREFIX}（${TODAY}，${SHORT_SHA}）" --label bug --body-file "$BODY")
-  echo "已開 issue：$URL" >> "$SUMMARY"
+  echo "已開 issue：$URL" | tee -a "$SUMMARY"
 fi
