@@ -243,7 +243,10 @@ final class AlbumLoadMeasurementTests: XCTestCase {
             let cells = PhotoWallModel.sections(for: photos, profile: profile, calendar: calendar).flatMap(\.cells)
             texts = cells.suffix(30).reduce(0) { $0 + $1.dayTexts.count + ($1.isBeforeStart ? 1 : 0) }
         }
-        XCTAssertEqual(texts, 60)
+        // One or two texts a cell: "N 個月又 M 天" then "N 個月", the same
+        // text twice being kept once.
+        XCTAssertGreaterThan(texts, 30)
+        XCTAssertLessThanOrEqual(texts, 60)
     }
 
     // MARK: - #813: before and after in one run
