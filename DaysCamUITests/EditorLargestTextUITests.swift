@@ -93,6 +93,26 @@ final class EditorLargestTextUITests: XCTestCase {
         if week.isHittable { week.tap(); XCTAssertTrue(week.isSelected, "tappable") }
     }
 
+    /// 815.3: the checkboxes are at least 44pt high at every text size, not
+    /// only where the text itself is that tall. A 3x screen reports 44pt as
+    /// 43.99999999999994, hence the hundredth of a point of slack.
+    func testUnitCheckboxesAreAtLeast44PointsHighAtEveryTextSize() {
+        let sizes: [String?] = ["UICTContentSizeCategoryXS", nil, "UICTContentSizeCategoryXXXL",
+                                "UICTContentSizeCategoryAccessibilityXXXL"]
+        for size in sizes {
+            app = XCUIApplication()
+            let extra = size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []
+            XCTAssertTrue(app.launchOnRecordEditor(extraArguments: extra), "the record editor is up at \(size ?? "default")")
+            XCTAssertTrue(app.buttons["rulesUnit_day"].waitForExistence(timeout: 5))
+            for unit in ["year", "month", "week", "day"] {
+                let frame = app.buttons["rulesUnit_\(unit)"].frame
+                XCTAssertGreaterThanOrEqual(frame.height, 44 - 0.01,
+                                            "\(unit) at \(size ?? "default"): \(frame)")
+            }
+            app.terminate()
+        }
+    }
+
     /// 751.3: at the default size the four checkboxes stay on one line.
     func testUnitCheckboxesStayOnOneLineAtTheDefaultTextSize() {
         launch(largest: false)
