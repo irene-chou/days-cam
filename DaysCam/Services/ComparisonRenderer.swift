@@ -23,10 +23,7 @@ enum ComparisonPicker {
     static func defaultPair(_ candidates: [Candidate],
                             profile: CameraProfile,
                             calendar: Calendar) -> (earliest: Candidate, latest: Candidate)? {
-        let eligible = candidates.filter { candidate in
-            DayCountCalculator(calendar: calendar, now: { candidate.creationDate })
-                .rawDayDifference(from: profile.startDate) >= 0
-        }
+        let eligible = candidates.filter(isOnOrAfterStart(profile: profile, calendar: calendar))
         guard var earliest = eligible.first, var latest = eligible.first else { return nil }
         for candidate in eligible {
             if candidate.creationDate < earliest.creationDate { earliest = candidate }
@@ -38,6 +35,34 @@ enum ComparisonPicker {
                                           to: calendar.startOfDay(for: latest.creationDate)).day ?? 0
         guard gap >= minimumGapDays else { return nil }
         return (earliest, latest)
+    }
+
+    /// How far from the start date's midnight a moment must be before its
+    /// side of the start date is decided without `Calendar` (#813).
+    static let startDateMargin: TimeInterval = 3 * 86_400
+
+    /// Whether a moment is on or after the start date: exactly
+    /// `rawDayDifference(from:) >= 0` with that moment as the clock, without
+    /// building a calculator per photo (#813).
+    ///
+    /// More than three days from the start date's midnight the answer follows
+    /// from the order of the two moments: no calendar day lasts anywhere near
+    /// three days, so the photo's own midnight is then on the same side of
+    /// the start date, at least a whole day away. Within three days, where a
+    /// daylight-saving change could make the count differ from the order, the
+    /// calculator is asked as before. A start date that names no day counts
+    /// as 0, so every moment qualifies.
+    static func isOnOrAfterStart(profile: CameraProfile, calendar: Calendar) -> (Candidate) -> Bool {
+        let startDate = profile.startDate
+        let start = DayCountCalculator(calendar: calendar, now: { .distantPast }).startOfStartDate(startDate)
+        guard let start else { return { _ in true } }
+        return { candidate in
+            let offset = candidate.creationDate.timeIntervalSince(start)
+            if offset >= startDateMargin { return true }
+            if offset < -startDateMargin { return false }
+            return DayCountCalculator(calendar: calendar, now: { candidate.creationDate })
+                .rawDayDifference(from: startDate) >= 0
+        }
     }
 
     /// A milestone caption for the latest photo's calendar day, or `nil`.

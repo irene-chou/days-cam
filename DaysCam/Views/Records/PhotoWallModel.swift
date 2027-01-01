@@ -853,31 +853,90 @@ final class PhotoWallModel: ObservableObject {
 
     /// Groups `photos` (already oldest first) into months under "YYYY 年 M 月".
     /// Photos without a date lead under their own heading.
+    ///
+    /// Photos taken on the same calendar day share one mark (#813): the
+    /// texts are computed once a day, not once a photo.
     static func sections(for photos: [RecordPhoto], profile: CameraProfile, calendar: Calendar) -> [Section] {
         var result: [Section] = []
-        var pending: (id: String, title: String, cells: [Cell])?
+        var marks = DayMarkCache(profile: profile, calendar: calendar)
+        var pending: (month: MonthKey, cells: [Cell])?
         for photo in photos {
-            let key: String
-            let title: String
-            if let date = photo.creationDate {
-                let parts = calendar.dateComponents([.year, .month], from: date)
-                key = String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
-                title = "\(parts.year ?? 0) 年 \(parts.month ?? 0) 月"
-            } else {
-                key = "unknown"
-                title = unknownMonthTitle
-            }
-            let mark = dayMarkTexts(creationDate: photo.creationDate, profile: profile, calendar: calendar)
+            let month = MonthKey(photo.creationDate, calendar: calendar)
+            let mark = marks.mark(for: photo.creationDate)
             let cell = Cell(id: photo.id, dayTexts: mark.texts, isBeforeStart: mark.isBeforeStart)
-            if pending?.id == key {
+            if pending?.month == month {
                 pending?.cells.append(cell)
             } else {
-                if let done = pending { result.append(Section(id: done.id, title: done.title, cells: done.cells)) }
-                pending = (key, title, [cell])
+                if let done = pending { result.append(done.month.section(done.cells)) }
+                pending = (month, [cell])
             }
         }
-        if let done = pending { result.append(Section(id: done.id, title: done.title, cells: done.cells)) }
+        if let done = pending { result.append(done.month.section(done.cells)) }
         return result
+    }
+
+    /// The month a photo is filed under. Compared as numbers, so the
+    /// heading's strings are built once a month, not once a photo (#813).
+    private enum MonthKey: Equatable {
+        case unknown
+        case month(year: Int, month: Int)
+
+        init(_ creationDate: Date?, calendar: Calendar) {
+            guard let creationDate else {
+                self = .unknown
+                return
+            }
+            let parts = calendar.dateComponents([.year, .month], from: creationDate)
+            self = .month(year: parts.year ?? 0, month: parts.month ?? 0)
+        }
+
+        func section(_ cells: [Cell]) -> Section {
+            switch self {
+            case .unknown:
+                return Section(id: "unknown", title: unknownMonthTitle, cells: cells)
+            case let .month(year, month):
+                return Section(id: String(format: "%04d-%02d", year, month), title: "\(year) 年 \(month) 月",
+                               cells: cells)
+            }
+        }
+    }
+}
+
+/// `PhotoWallModel.dayMarkTexts` for one record, remembered per calendar day
+/// (#813).
+///
+/// Under one profile and calendar the texts depend on the capture moment only
+/// through `calendar.startOfDay(for:)`: `DayCountCalculator` normalizes every
+/// moment it counts from to that, and the only raw read
+/// (`currentDateComponents`) is the printed date, which a mark never shows.
+/// So that start of day is the key, and two photos with the same key get the
+/// texts the first of them computed. A photo without a date is a constant.
+struct DayMarkCache {
+    /// One day's mark, as `PhotoWallModel.dayMarkTexts` returns it.
+    typealias Mark = (texts: [String], isBeforeStart: Bool)
+
+    /// The record the marks are for.
+    let profile: CameraProfile
+    /// The calendar the marks are counted in.
+    let calendar: Calendar
+    private var marks: [Date: Mark] = [:]
+
+    /// An empty cache for `profile`'s marks in `calendar`.
+    init(profile: CameraProfile, calendar: Calendar) {
+        self.profile = profile
+        self.calendar = calendar
+    }
+
+    /// The mark of a photo taken at `creationDate`, computed on the first
+    /// photo of its day.
+    @MainActor
+    mutating func mark(for creationDate: Date?) -> Mark {
+        guard let creationDate else { return ([TemplateRenderer.unknownDateText], false) }
+        let day = calendar.startOfDay(for: creationDate)
+        if let known = marks[day] { return known }
+        let mark = PhotoWallModel.dayMarkTexts(creationDate: creationDate, profile: profile, calendar: calendar)
+        marks[day] = mark
+        return mark
     }
 }
 

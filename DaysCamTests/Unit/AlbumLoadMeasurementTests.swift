@@ -119,7 +119,7 @@ final class AlbumLoadMeasurementTests: XCTestCase {
         XCTAssertEqual(cells, count)
     }
 
-    private func measureComparisonPair(count: Int) throws {
+    private func measureComparisonPair(count: Int, reference: Bool = false) throws {
         try skipUnlessMeasuring()
         let candidates = try makeLibrary(count: count).photos(albumIdentifier: "album", fallbackIDs: [])
             .compactMap { photo in
@@ -129,10 +129,47 @@ final class AlbumLoadMeasurementTests: XCTestCase {
         let calendar = calendar
         var found = false
         measure(metrics: [XCTClockMetric()], options: PerformanceMeasurement.options) {
-            found = ComparisonPicker.defaultPair(candidates, profile: profile, calendar: calendar) != nil
+            found = reference
+                ? DayMarkReference.defaultPair(candidates, profile: profile, calendar: calendar) != nil
+                : ComparisonPicker.defaultPair(candidates, profile: profile, calendar: calendar) != nil
         }
         XCTAssertEqual(candidates.count, count)
         XCTAssertTrue(found)
+    }
+
+    /// `count` photos, `perDay` on each day, oldest first: what sharing a
+    /// day's mark saves on an album that is not one photo a day (#813).
+    private func severalADay(count: Int, perDay: Int) throws -> [RecordPhoto] {
+        let days = try makeLibrary(count: count / perDay).photos(albumIdentifier: "album", fallbackIDs: [])
+        return days.flatMap { day in
+            (0..<perDay).map { RecordPhoto(id: "\(day.id)-\($0)", creationDate: day.creationDate?.addingTimeInterval(TimeInterval($0) * 600)) }
+        }
+    }
+
+    /// The marks as they were computed before #813 (`DayMarkReference`), for
+    /// a before/after within one run.
+    private func measureReferenceSections(_ photos: [RecordPhoto]) throws {
+        try skipUnlessMeasuring()
+        let profile = makeProfile()
+        let calendar = calendar
+        var cells = 0
+        measure(metrics: [XCTClockMetric()], options: PerformanceMeasurement.options) {
+            cells = DayMarkReference.sections(for: photos, profile: profile, calendar: calendar)
+                .reduce(0) { $0 + $1.marks.count }
+        }
+        XCTAssertEqual(cells, photos.count)
+    }
+
+    private func measureSections(_ photos: [RecordPhoto]) throws {
+        try skipUnlessMeasuring()
+        let profile = makeProfile()
+        let calendar = calendar
+        var cells = 0
+        measure(metrics: [XCTClockMetric()], options: PerformanceMeasurement.options) {
+            cells = PhotoWallModel.sections(for: photos, profile: profile, calendar: calendar)
+                .reduce(0) { $0 + $1.cells.count }
+        }
+        XCTAssertEqual(cells, photos.count)
     }
 
     // MARK: - Not skipped
@@ -185,6 +222,22 @@ final class AlbumLoadMeasurementTests: XCTestCase {
     func testMeasureSections20000AllUnits() throws {
         try measureSections(count: 20_000, units: Set(DisplayUnit.allCases))
     }
+
+    // MARK: - #813: before and after in one run
+
+    /// `testMeasureSections5000` as it was before #813.
+    func testMeasureSections5000Reference() throws {
+        try measureReferenceSections(try makeLibrary(count: 5000).photos(albumIdentifier: "album", fallbackIDs: []))
+    }
+
+    /// 5,000 photos, ten on each of 500 days.
+    func testMeasureSections5000TenADay() throws { try measureSections(try severalADay(count: 5000, perDay: 10)) }
+    func testMeasureSections5000TenADayReference() throws {
+        try measureReferenceSections(try severalADay(count: 5000, perDay: 10))
+    }
+
+    /// `testMeasureComparisonPair5000` as it was before #813.
+    func testMeasureComparisonPair5000Reference() throws { try measureComparisonPair(count: 5000, reference: true) }
 
     // MARK: - Split: picking the comparison card's pair
 
