@@ -281,7 +281,12 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     private static func solidImage(for id: String, size: CGSize) -> UIImage? {
         guard size.width > 0, size.height > 0 else { return nil }
         let hue = CGFloat(abs(id.hashValue) % 360) / 360
-        return UIGraphicsImageRenderer(size: size).image { context in
+        // `size` is in pixels, as `PHImageManager` takes it: without this the
+        // renderer multiplies it by the screen's scale, and a page's image
+        // comes out nine times the pixels the real library returns (#809).
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
             UIColor(hue: hue, saturation: 0.5, brightness: 0.9, alpha: 1).setFill()
             context.fill(CGRect(origin: .zero, size: size))
         }

@@ -244,6 +244,22 @@ final class RecordAlbumLibraryTests: XCTestCase {
         }
     }
 
+    /// #809: the fake's images have the pixels asked for, as
+    /// `PHImageManager`'s do, not that times the screen's scale.
+    func test_fakeImages_haveTheRequestedPixels() async throws {
+        let library = FakeRecordAlbumLibrary(assets: [asset("a", day: 1)])
+        let loadedThumbnail = await library.thumbnail(id: "a", targetSize: CGSize(width: 20, height: 30))
+        let thumbnail = try XCTUnwrap(loadedThumbnail)
+        XCTAssertEqual(thumbnail.cgImage?.width, 20)
+        XCTAssertEqual(thumbnail.cgImage?.height, 30)
+        XCTAssertEqual(thumbnail.scale, 1)
+        let loadedDisplay = await library.displayImage(id: "a", targetSize: CGSize(width: 60, height: 70))
+        let display = try XCTUnwrap(loadedDisplay)
+        XCTAssertEqual(display.cgImage?.width, 60)
+        XCTAssertEqual(display.cgImage?.height, 70)
+        XCTAssertEqual(display.scale, 1)
+    }
+
     private func requestImages(_ library: FakeRecordAlbumLibrary) async throws {
         _ = await library.thumbnail(id: "a", targetSize: CGSize(width: 10, height: 10))
         _ = await library.thumbnail(id: "b", targetSize: CGSize(width: 20, height: 30))
