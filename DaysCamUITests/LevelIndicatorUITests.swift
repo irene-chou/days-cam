@@ -14,15 +14,9 @@ final class LevelIndicatorUITests: XCTestCase {
 
     private func launchCamera(angle: String) {
         let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
         app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
+                                "-UITestSeedStartDate", "2026-01-01",
                                 "-UITestRecordPhotos", "5", "-UITestBindAlbum", "-UITestFocus",
                                 "-UITestFilmDate", "topLeading", "-UITestLevelAngle", angle]
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"

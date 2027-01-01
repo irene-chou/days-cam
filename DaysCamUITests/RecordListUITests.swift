@@ -12,20 +12,14 @@ final class RecordListUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Seeds one default record on 2026-01-01, then launches on 2026-01-10
-    /// into the same profile directory, so the record reads "第 10 天".
+    /// Launches on 2026-01-10 with one default record starting 2026-01-01,
+    /// so the record reads "第 10 天".
     private func launch(extra: [String] = []) {
         let profiles = UUID().uuidString
         profilesName = profiles
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
-        app.launchArguments += ["-UITestSkipOnboarding", "-UITestFreshProfiles", profiles] + extra
+        app.launchArguments += ["-UITestSkipOnboarding", "-UITestFreshProfiles", profiles,
+                                "-UITestSeedStartDate", "2026-01-01"] + extra
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
         app.launch()
     }

@@ -15,19 +15,13 @@ final class CameraHUDUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Seeds one record 「我的相簿」 starting 2026-01-01, then launches on
+    /// Launches once with one record 「我的相簿」 starting 2026-01-01, on
     /// 2026-01-10 with the overlay and film date on, and opens its camera.
     private func launchCamera(extra: [String] = []) {
         let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
         app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
+                                "-UITestSeedStartDate", "2026-01-01",
                                 "-UITestRecordPhotos", "5", "-UITestBindAlbum", "-UITestFocus",
                                 "-UITestFilmDate", "topLeading"] + extra
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"

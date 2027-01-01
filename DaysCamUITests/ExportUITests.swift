@@ -12,21 +12,15 @@ final class ExportUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Seeds one record starting 2026-01-01, then launches on 2026-01-10 with
+    /// Launches once, on 2026-01-10, with one record starting 2026-01-01 and
     /// five photos, one per day ending that day; with `opensExport` the newest
     /// one's export page is up at launch. `photos` and `arguments` change the
     /// number of photos and add launch arguments (#802).
     private func launch(opensExport: Bool = true, portrait: Bool = false, photos: Int = 5, arguments: [String] = []) {
         let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
         app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
+                                "-UITestSeedStartDate", "2026-01-01",
                                 "-UITestRecordPhotos", "\(photos)", "-UITestBindAlbum", "-UITestLongToast"] + arguments
         if opensExport { app.launchArguments.append("-UITestOpenExport") }
         // The newest photo is then 3:4 portrait, as on D-7 screen 4.

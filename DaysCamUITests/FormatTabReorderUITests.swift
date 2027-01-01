@@ -14,21 +14,12 @@ final class FormatTabReorderUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Seeds the default profile with `startDay` as its start date, then
-    /// relaunches on 2026-10-12 into the same profile directory and opens
-    /// the content tab.
+    /// Launches on 2026-10-12 with the default profile starting on
+    /// `startDay`, and opens the content tab.
     private func launch(startDay: String) {
-        let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = startDay
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-10-12"
-        XCTAssertTrue(app.launchOnExportPage(profiles: profiles), "the export page is up")
+        XCTAssertTrue(app.launchOnExportPage(extraArguments: ["-UITestSeedStartDate", startDay]), "the export page is up")
         let content = app.buttons["內容"]
         XCTAssertTrue(content.waitForExistence(timeout: 5))
         content.tap()
