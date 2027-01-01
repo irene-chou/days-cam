@@ -86,6 +86,18 @@ swiftc -parse-as-library -o /tmp/generate-settings-acknowledgements \
 2. 以 `TEST_RUNNER_DAYSCAM_FONT_FIXTURES=<資料夾絕對路徑>` 放在 `xcodebuild test` 前面（測試行程讀到的名稱是 `DAYSCAM_FONT_FIXTURES`），並用 `-only-testing` 限縮相關 class。
 3. 測試註冊字型後須 `FontFaceCache.shared.invalidate()`：同一行程內較早的測試可能已查過字型名稱並快取「載不到」，不清掉會把 Bold 誤解成 PingFang。
 
+### 效能量測
+
+`testMeasure…` 測試（`BrowsePerformanceBaselineTests`、`AlbumLoadMeasurementTests`、`SystemAlbumLoadMeasurementTests`）平時 `XCTSkip`，不在一般 PR 必跑的範圍；改到照片牆、檢視頁、相簿清單的資料載入或 `ProfileStore` 寫入時，改動前後在同一台模擬器各跑一次比較。沒有存基準值，也沒有門檻。
+
+- 假圖庫（#773、#811）：`TEST_RUNNER_DAYSCAM_PERF=1` 放在 `xcodebuild test` 前面，加 `-only-testing:DaysCamTests/AlbumLoadMeasurementTests`。每個測試量 10 次，log 的 `measured [Clock Monotonic Time, s] average: …, relative standard deviation: …, values: […]` 就是結果。
+- 真的 PhotoKit（#811，`SystemAlbumLoadMeasurementTests`）：用一台專用模擬器，量完刪掉。
+  1. `xcrun simctl create "iPhone 17 perf<卡號>" …` 建立並開機；用 ImageIO 產生帶 EXIF 日期的小 JPEG（#811 的產生程式在該卡 PR 說明），`xcrun simctl addmedia <UUID> <檔案…>` 分批灌入（一次 500 張）。
+  2. 先跑一次測試把 App 裝上去（會全部 skip），再 `xcrun simctl privacy <UUID> grant photos com.irenechou.DaysCam`；測試本身不會請求權限。
+  3. `TEST_RUNNER_DAYSCAM_PERF=1 TEST_RUNNER_DAYSCAM_PERF_EXPECTED_PHOTOS=<張數>` 加 `-only-testing:DaysCamTests/SystemAlbumLoadMeasurementTests`。測試會把圖庫裡所有照片放進相簿 `perf811-<張數>` 再量。
+  4. `xcrun simctl delete <UUID>`，確認磁碟空間釋放。
+- 量測對主機負載敏感：開始前確認 1 分鐘負載低、沒有別的 xcodebuild 在編譯；被干擾的那次不採計。模擬器的絕對數字只看量級。
+
 任務卡以 issue 號碼識別，不再編 `TASK-N`；驗收在卡內編 1、2、3…，在別處引用寫 `#<issue>-<驗收>`（例如 `#537-3`）。舊卡的 `TASK-N`／`155.x` 照舊保留。PR 使用 [模板](../.github/PULL_REQUEST_TEMPLATE.md) 附驗收編號、具體指令、結果與假設；不要只寫「已測試」。開發者自驗 A 級，在 PR 列出「驗收編號 → 測試名稱或證據」對照表，供 reviewer 核對。
 
 ## Review
