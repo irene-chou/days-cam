@@ -45,19 +45,24 @@ final class CameraHUDUITests: XCTestCase {
     private var ratioButton: XCUIElement { element("cameraRatioButton") }
     private var switcher: XCUIElement { element("cameraRecordSwitcher") }
 
+    /// Takes a B′ screenshot, only when `DAYSCAM_UI_SHOT_DIR` asks for them.
+    ///
+    /// A screenshot is a by-product, not a check: on CI's runner the request
+    /// once timed out after 58s with the camera preview live and failed a
+    /// layout test whose assertions all held (#826), so a run that nobody
+    /// reads screenshots from does not take any.
     private func shot(_ name: String) {
+        guard let path = ProcessInfo.processInfo.environment["DAYSCAM_UI_SHOT_DIR"], !path.isEmpty else { return }
         let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
-        if let path = ProcessInfo.processInfo.environment["DAYSCAM_UI_SHOT_DIR"], !path.isEmpty {
-            let directory = URL(fileURLWithPath: path, isDirectory: true)
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let device = UIDevice.current.name.replacingOccurrences(of: " ", with: "")
-                .replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: "")
-            try? screenshot.pngRepresentation.write(to: directory.appendingPathComponent("PR724_\(name)_\(device).png"))
-        }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let device = UIDevice.current.name.replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: "")
+        try? screenshot.pngRepresentation.write(to: directory.appendingPathComponent("PR724_\(name)_\(device).png"))
     }
 
     private func assertOnScreen(_ item: XCUIElement, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
