@@ -173,20 +173,23 @@ final class PhotoDetailModel: ObservableObject {
 
     // MARK: - Page image
 
-    /// The screen-sized original of `photo` (FR-18.7, #699); `nil` when the
-    /// image cannot load.
-    func plainImage(for photo: RecordPhoto, targetSize: CGSize) async -> UIImage? {
-        await library.displayImage(id: photo.id, targetSize: targetSize)
-    }
-
-    /// What the page shows: the original marked with the record's overlay for
-    /// the photo's own moment (#745), which a photo without a date keeps
-    /// unmarked.
-    func pageImage(for photo: RecordPhoto, targetSize: CGSize) async -> UIImage? {
-        guard let source = await plainImage(for: photo, targetSize: targetSize) else { return nil }
-        guard let profile else { return source }
-        return await Self.markedImage(source, photo: photo, profile: profile, calendar: calendar,
-                                      renderer: renderer, font: resolveFont(profile.style), bake: bake)
+    /// What the page shows, in up to two deliveries (#810): the screen-sized
+    /// original (FR-18.7, #699) marked with the record's overlay for the
+    /// photo's own moment (#745), which a photo without a date keeps
+    /// unmarked. A low-resolution stand-in, when the library has one, comes
+    /// first and is marked the same way; the stream throws when the image
+    /// cannot load. For the screen only: exporting reads `fullImage`.
+    func pageImageUpdates(for photo: RecordPhoto, targetSize: CGSize) -> AsyncThrowingStream<DisplayImageUpdate, Error> {
+        let updates = library.displayImageUpdates(id: photo.id, targetSize: targetSize)
+        guard let profile else { return updates }
+        let calendar = calendar
+        let renderer = renderer
+        let font = resolveFont(profile.style)
+        let bake = bake
+        return updates.mappingImages { source in
+            await Self.markedImage(source, photo: photo, profile: profile, calendar: calendar,
+                                   renderer: renderer, font: font, bake: bake)
+        }
     }
 
     /// `source` with `profile`'s overlay for `photo`'s own moment baked in,

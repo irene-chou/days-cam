@@ -11,7 +11,7 @@ struct BatchExportSheet: View {
     let makeExportModel: (RecordPhoto) -> ExportModel
 
     @State private var stylingPhoto: RecordPhoto?
-    @State private var previewImage: UIImage?
+    @StateObject private var previewLoader = DisplayImageLoader()
     @Environment(\.displayScale) private var displayScale
 
     /// The carousel's share of the sheet width (D8 `.car{width:62%}`).
@@ -99,12 +99,15 @@ struct BatchExportSheet: View {
         }
     }
 
-    /// The photo on show with its own marking, and ‹ i／M › under it.
+    /// The photo on show with its own marking, and ‹ i／M › under it. While
+    /// it loads: a low-resolution stand-in if there is one, else a spinner
+    /// after 0.3 seconds; 無法載入照片 when it cannot load (#810). 匯出 stays
+    /// pressable throughout: the export reads the originals itself.
     private var carousel: some View {
         VStack(spacing: 8) {
             ZStack {
                 RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.08))
-                if let previewImage {
+                if let previewImage = previewLoader.image {
                     Image(uiImage: previewImage)
                         .resizable()
                         .scaledToFit()
@@ -116,6 +119,11 @@ struct BatchExportSheet: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.previewPhoto.flatMap(model.overlayText(for:)) ?? "")
             .accessibilityIdentifier("batchExportPreview")
+            // Outside the preview's own element, so its status is found.
+            .overlay {
+                ImageLoadStatusView(loader: previewLoader, color: CameraTheme.inkSecondary,
+                                    identifierPrefix: "batchExportPreview")
+            }
             if model.exportable.count > 1 {
                 HStack(spacing: 14) {
                     navButton("chevron.left", label: "上一張", identifier: "batchExportPrevious") { model.showPrevious() }
@@ -132,9 +140,9 @@ struct BatchExportSheet: View {
                              hidesText: model.hidesText, scale: displayScale)) {
             guard let photo = model.previewPhoto else { return }
             let side = carouselSize.height * displayScale
-            let image = await model.previewImage(for: photo, targetSize: CGSize(width: side, height: side))
-            guard !Task.isCancelled else { return }
-            previewImage = image
+            await previewLoader.load(subject: photo.id,
+                                     updates: model.previewImageUpdates(for: photo,
+                                                                        targetSize: CGSize(width: side, height: side)))
         }
     }
 

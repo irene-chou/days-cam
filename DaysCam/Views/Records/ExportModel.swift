@@ -115,9 +115,11 @@ final class ExportModel: ObservableObject, OverlayPanelHosting {
         resolveFont(profile?.style ?? OverlayStyle())
     }
 
-    /// The plain screen-sized image under the preview's overlay.
-    func previewImage(targetSize: CGSize) async -> UIImage? {
-        await library.displayImage(id: photo.id, targetSize: targetSize)
+    /// The plain screen-sized image under the preview's overlay, in up to
+    /// two deliveries (#810): a low-resolution stand-in may come first, and
+    /// the stream throws when the image cannot load.
+    func previewImageUpdates(targetSize: CGSize) -> AsyncThrowingStream<DisplayImageUpdate, Error> {
+        library.displayImageUpdates(id: photo.id, targetSize: targetSize)
     }
 }
 

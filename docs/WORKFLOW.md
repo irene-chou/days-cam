@@ -52,9 +52,9 @@
 1. 依 [閱讀矩陣](AGENT-READING-MAP.md) 取得任務與回歸條目，檢查依賴已合併。
 2. 各自 worktree，分支 `feature/task-XX-<簡述>`；修正／文件用對應前綴。一張卡一個 PR，必要時分 core／UI 半邊。高風險 QA 新增驗收測試用 `chore/qa-task-XX`。
 3. 單元測試放 `DaysCamTests/Unit/<來源檔名>Tests.swift`，歸來源檔擁有者。QA 只能寫 `DaysCamTests/Acceptance/` 的版本化程式；測試輸出與專用截圖 worktree 可寫。
-4. **各角色獨立模擬器**：每個角色用自己的模擬器（`iPhone 16 <角色>`，SE 截圖用 `iPhone SE <角色>`）與 DerivedData `/tmp/dayscam-dd-<worktree識別>-<角色>`。先用 `xcrun simctl list devices available` 查名稱與 UUID，**查無才**以 `xcrun simctl create` 建立；create 不會檢查重名，不能盲目建多台。每次測試／截圖跑完立即 `xcrun simctl shutdown <自己的 UUID>`，不要讓模擬器開著等下一輪（人類要手動驗收、Lead 指定保留者除外）。執行機器與並行名額由 Lead 指派，不寫在專案文件。
+4. **各角色獨立模擬器**：每個角色用自己的模擬器（`iPhone 16 <角色>`，SE 截圖用 `iPhone SE <角色>`）與 DerivedData `/tmp/dayscam-dd-<worktree識別>-<角色>`。先用 `xcrun simctl list devices available` 查名稱與 UUID，**查無才**以 `xcrun simctl create` 建立；create 不會檢查重名，不能盲目建多台。同一個 session 做同一張卡的期間，自己的模擬器保持開機重複使用（冷開機會把主機負載衝到 100 以上，那段時間的測試結果要作廢）；這個 session 的工作告一段落（留完 gate 核對、被擋下要回報、或要等超過 30 分鐘）才 `xcrun simctl shutdown <自己的 UUID>`，不留著過夜（人類要手動驗收、Lead 指定保留者除外）。需要冷開機時：先開機、等 1 分鐘負載降到 20 以下（效能量測 10 以下），再用另一個指令啟動 `xcodebuild`。執行機器與並行名額由 Lead 指派，不寫在專案文件。
 5. **實機測試**：需要人類在實機操作的驗收（B 級，或 B′ 中無法自動化的手勢），由開發者用 `xcodebuild -destination "platform=iOS,id=<裝置 UDID>"` 建置，`xcrun devicectl device install app` 安裝到人類已配對的 iPhone（`xcrun devicectl list devices` 查 UDID），準備好待驗資料後通知人類操作。
-6. 送出／修正前，在自己的模擬器跑改動相關的測試 class；完整測試**只在升版 PR**（改版號或 build 號一律用分支 `release/<版本>-<build 號>`，例如 `release/2.1.0-1`）由 CI（`swift.yml`，單元測試與 4 個 UI 分片平行）執行，其他 PR 不跑 CI、也不跑全套（節省 macOS runner 分鐘數）；需要時 Lead 可在 Actions 手動觸發。升版 PR 的 CI 失敗，由 Lead 依失敗測試的所有權派修。獨立 DerivedData 防止平行執行互踩。純文件／角色設定 PR 做引用、設定與規則檢查，無須 iOS 產品測試，但仍須滿足 qa gate。
+6. 開發中只跑正在改的那一兩個測試 class；卡片驗收列的整組測試在轉 ready 前對最終 commit 跑一次，review 修正後只重跑受影響的 class。送出／修正前，在自己的模擬器跑改動相關的測試 class；完整測試**只在升版 PR**（改版號或 build 號一律用分支 `release/<版本>-<build 號>`，例如 `release/2.1.0-1`）由 CI（`swift.yml`，單元測試與 4 個 UI 分片平行）執行，其他 PR 不跑 CI、也不跑全套（節省 macOS runner 分鐘數）；需要時 Lead 可在 Actions 手動觸發。升版 PR 的 CI 失敗，由 Lead 依失敗測試的所有權派修。獨立 DerivedData 防止平行執行互踩。純文件／角色設定 PR 做引用、設定與規則檢查，無須 iOS 產品測試，但仍須滿足 qa gate。
 
 ```sh
 # worktree 根目錄
@@ -117,6 +117,7 @@ gh api --paginate repos/irene-chou/days-cam/pulls/<N>/reviews
 - Codex connector：高風險卡必觸發；一般卡在 Action 沒結果或需要第二意見時觸發。轉 ready 後與每輪修正集中 push 完後，各在最新 commit 留一次 `@codex review`；同 SHA 已在 review 時勿重複觸發。P0／P1 須處理；沒有留言不代表通過，要確認 review 對象是最新 SHA。
 - Lead：依既有巡檢安排檢查開啟的 PR，按所有權派修；凡符合 AGENTS 的 `needs-human` 條件就加 label，並在 PR 留言列出要人類看什麼（驗收編號、截圖連結、待裁決條目）。人類回覆後記到 PR 並移除；人類直接合併也算確認，Lead 於合併後收尾時記錄並移除（AGENTS，#790）。
 - 合併前確認同 SHA 的 `qa=success`、`needs-human` 的待確認項目已列在 PR（由人類確認；人類親自合併即視為確認），以及 review gate：一般卡至少一個 approve、`risk:high` 卡 Claude 與 Codex 各一個 approve，定義見 AGENTS。Claude approve 看 `APPROVED` review 的 `commit_id` 等於最新 `headRefOid`；Codex approve 看 connector review 針對最新 SHA 且沒有 P0／P1；任何 review 的必修／P0／P1 已修正或已裁決。Lead 在 PR 留言記錄核對結果。PR aggregate decision 不能代替 SHA 比對。
+- 小修快速通道（定義與條件在 AGENTS）：開卡或開 PR 時由 Lead 判斷並加 `fast-track` label，PR 內文逐條寫明符合哪些條件（含產品程式碼增刪行數）。gate 核對留言多一列「快速通道：符合／不符合（原因）」；符合才由 Lead 自行合併，合併後照「合併後收尾」做並回報人類。拿不準就不加 label。
 - 看板：可合併候選 `is:pr is:open draft:false status:success`（再逐一核對 review gate；帶 `needs-human` 的要人類看過待確認項目才合併）；等人類 `is:pr is:open label:needs-human`。搜尋只是入口，仍需上述最終檢查。
 
 ## QA

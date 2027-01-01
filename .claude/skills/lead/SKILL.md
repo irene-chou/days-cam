@@ -37,7 +37,9 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
   ```
   - `Info.plist`／xcodeproj 是產生的：每次 rsync 後都要 `xcodegen generate`。**xcodebuild 跑中的目錄不可 `rsync --delete`**（會刪掉 xcodeproj）。
   - 用 `until grep -qE "\*\* TEST (SUCCEEDED|FAILED) \*\*" log; do sleep 15; done` 輪詢，互動模式放 `run_in_background`（無人值守見下段）；UI 測試的 `print` 不會出現在 log，要寫檔或放進 assertion message。
-  - 模擬器不寫死 UUID，以 `ssh $SIM_HOST 'xcrun simctl list devices available'` 的實際結果為準。命名規則「機型＋角色」：`<機型> ui-shell`、`<機型> ui-shell2`（開發用，兩組可並行）、`<機型> qa`／`qa2`（留給 qa agent）；沒有對應的就 `xcrun simctl create "<機型> <角色>" "<機型>"` 自建。各自 DerivedData，跑完 `simctl shutdown`（`Booted` 可能是別的 session 在用，先對照 `pgrep` 與 ListAgents）；兩台同時冷啟會逾時「test runner failed to initialize」→ 錯開。
+  - 模擬器不寫死 UUID，以 `ssh $SIM_HOST 'xcrun simctl list devices available'` 的實際結果為準。命名規則「機型＋角色」：`<機型> ui-shell`、`<機型> ui-shell2`（開發用，兩組可並行）、`<機型> qa`／`qa2`（留給 qa agent）；沒有對應的就 `xcrun simctl create "<機型> <角色>" "<機型>"` 自建。各自 DerivedData；同一張卡的期間模擬器保持開機重用，這個 session 的工作告一段落才 `simctl shutdown`（WORKFLOW「開發」第 4 點；`Booted` 可能是別的 session 在用，先對照 `pgrep` 與 ListAgents）；兩台同時冷啟會逾時「test runner failed to initialize」→ 錯開。
+  - 冷開機後先等 1 分鐘負載降到 20 以下（`uptime`），再用另一個指令啟動 `xcodebuild`；跑的時候每 2 分鐘記一次負載，超載（超過 20）期間的結果不採計、重跑。
+  - 開發中只跑正在改的測試 class；卡片驗收列的整組在轉 ready 前對最終 commit 跑一次。
   - 派 subagent 時**寫明**執行機器、目錄、模擬器；subagent 說「在等 monitor」要去模擬器主機查 `pgrep xcodebuild` 與 log 時間，常是停住。
 - **在本機跑時**（只在主機已滿 2 個時）：
   - 用自己建的模擬器（名稱帶角色，例如 `iPhone 17 ui-shell`）與獨立的 DerivedData（`/tmp/dd-task<N>`），不動人類正在用的模擬器；跑完 `simctl shutdown`。
@@ -49,6 +51,8 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
     ssh $SIM_HOST 'for i in $(seq 1 30); do grep -qE "\*\* TEST (SUCCEEDED|FAILED) \*\*|BUILD FAILED" /tmp/task<N>.log && break; sleep 15; done; tail -5 /tmp/task<N>.log'
     ```
   - 結果寫在 PR：更新 PR 內文的「怎麼驗證」（SHA、驗收對照、實際指令、在哪台跑），截圖照 §2-6 推 `qa-screenshots`。PR 是和人類、其他 session 交接的唯一介面，不依賴 session 的輸出。
+  - **一次做到底**：不要做完實作就停下來等調度。自驗完成後，下列都成立就自己接著做 §2-5 轉 ready、§3 跟 review、§4 留 gate 核對，全部做完才結束：最新 commit 的驗收測試全過且不是在超載時跑的、驗收表除了 B／B′ 待人類的項目都驗到了、PR 內文與實際結果一致、沒有被權限擋下後繞過的動作。有一條不成立就維持 draft，把原因寫在 PR 留言後結束。
+  - 每完成一個階段（draft PR 開好、自驗完成、轉 ready、gate 核對、被擋下）就在 PR 留一則簡短留言；調度只讀 PR，不讀 session 輸出。
   - 被權限擋住的指令不繞過，寫進 PR 留言與最後回報。
 - 既有失敗（不算本 PR）：看 open issue 標 `bug` 的「main 既有失敗」（目前 #417、#418、#427）；新發現先在 main 重跑同一組確認，再另開 issue。
 - commit 結尾 `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`；PR 內文結尾 `🤖 Generated with [Claude Code](https://claude.com/claude-code)`。
@@ -86,6 +90,8 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
 ```
 
 回覆使用者時給可貼的指令：`! gh pr merge N --squash --delete-branch`（risk:high 卡若 qa agent 的 status 寫不進去，連同它報告裡的 status 指令一起給）。**不自己合併、不自己設 qa。**
+
+唯一例外是「小修快速通道」（AGENTS，2027-01-02 人類裁定）：PR 帶 `fast-track` label，且 AGENTS 列的條件逐條成立時，gate 核對表加一列「快速通道：符合」並寫出對照（產品程式碼增刪行數、守著它的測試名、沒有 `needs-human`），然後自己 `gh pr merge N --squash --delete-branch`，接著做 §6 並回報人類。任何一條不成立、或合併指令被權限擋下，就照上面交人類，不繞過。開卡／開 PR 時判斷要不要加 label，拿不準就不加。
 
 ## 5. 巡檢（/loop）
 

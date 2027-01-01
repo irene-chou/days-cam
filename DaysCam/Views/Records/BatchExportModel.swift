@@ -188,15 +188,24 @@ final class BatchExportModel: ObservableObject, Identifiable {
         hidesTextChoice.toggle()
     }
 
-    /// The carousel image of `photo`: screen-sized, marked the way the viewer
-    /// marks it (`PhotoDetailModel.markedImage`), with its own date; without
-    /// the text while 隱藏文字 is on.
-    func previewImage(for photo: RecordPhoto, targetSize: CGSize) async -> UIImage? {
-        guard let source = await library.displayImage(id: photo.id, targetSize: targetSize) else { return nil }
-        guard let profile else { return source }
-        return await PhotoDetailModel.markedImage(source, photo: photo, profile: profile, calendar: calendar,
-                                                  renderer: renderer, font: resolveFont(profile.style),
-                                                  hidesText: hidesText, bake: bake)
+    /// The carousel image of `photo`, in up to two deliveries (#810):
+    /// screen-sized, marked the way the viewer marks it
+    /// (`PhotoDetailModel.markedImage`), with its own date; without the text
+    /// while 隱藏文字 is on. A low-resolution stand-in may come first; the
+    /// stream throws when the image cannot load. A preview only: the export
+    /// reads each original through `PhotoExportPipeline`.
+    func previewImageUpdates(for photo: RecordPhoto, targetSize: CGSize) -> AsyncThrowingStream<DisplayImageUpdate, Error> {
+        let updates = library.displayImageUpdates(id: photo.id, targetSize: targetSize)
+        guard let profile else { return updates }
+        let calendar = calendar
+        let renderer = renderer
+        let font = resolveFont(profile.style)
+        let hidesText = hidesText
+        let bake = bake
+        return updates.mappingImages { source in
+            await PhotoDetailModel.markedImage(source, photo: photo, profile: profile, calendar: calendar,
+                                               renderer: renderer, font: font, hidesText: hidesText, bake: bake)
+        }
     }
 
     /// 取消 (or swiping the preview away): nothing is exported.

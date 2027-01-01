@@ -107,6 +107,46 @@ final class PhotoDetailModelTests: XCTestCase {
         XCTAssertTrue(recorder.calls.isEmpty, "5 \(recorder.calls.count) bakes")
     }
 
+    // MARK: Page image in two deliveries (#810)
+
+    /// #810-4: the page gets the low-resolution stand-in first, marked with
+    /// the photo's own day like the final image that follows; one read of
+    /// the library, and no original.
+    func testPageGetsTheMarkedStandInThenTheFinalImage() async throws {
+        let (store, profile) = try makeStore()
+        let recorder = ExportBakeRecorder()
+        let lib = library()
+        lib.servesLowResolutionFirst = true
+        let model = makeModel(store: store, profile: profile, library: lib, bake: recorder)
+        let photo = try XCTUnwrap(model.currentPhoto)
+        lib.resetCallCounts()
+        let read = await model.pageImageUpdates(for: photo, targetSize: size).collected()
+        XCTAssertNil(read.error)
+        XCTAssertEqual(read.updates.map(\.isFinal), [false, true], "4")
+        XCTAssertEqual(recorder.calls.map(\.imageSize), [CGSize(width: 25, height: 38), size], "both are marked")
+        XCTAssertTrue(recorder.calls.allSatisfy { $0.text.contains("第 10 天") }, "\(recorder.calls.map(\.text))")
+        XCTAssertEqual(lib.displayImageRequests, [.init(id: photo.id, targetSize: size)], "one read per page load")
+        XCTAssertEqual(lib.fullImageRequests, [], "the page never reads the original")
+    }
+
+    /// #810-5: a page whose photo cannot load throws instead of staying
+    /// empty; the other pages still load.
+    func testPageReadThrowsWhenThePhotoCannotLoad() async throws {
+        let (store, profile) = try makeStore()
+        let lib = library()
+        let model = makeModel(store: store, profile: profile, library: lib)
+        let photo = try XCTUnwrap(model.currentPhoto)
+        lib.displayImageFailure = .imageUnavailable
+        let failed = await model.pageImageUpdates(for: photo, targetSize: size).collected()
+        XCTAssertTrue(failed.updates.isEmpty)
+        XCTAssertEqual(failed.error as? RecordAlbumError, .imageUnavailable, "5")
+        lib.displayImageFailure = nil
+        model.selectedID = "p4"
+        let next = try XCTUnwrap(model.currentPhoto)
+        let loaded = await model.pageImage(for: next, targetSize: size)
+        XCTAssertNotNil(loaded, "5 another page still loads")
+    }
+
     // MARK: Header and overlay (1, 2, 3, 4)
 
     /// 1: the header reads 第 10 天 and the photo's own date and time.

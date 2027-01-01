@@ -163,6 +163,24 @@ final class ZoomableImageViewTests: XCTestCase {
         XCTAssertEqual(reported, [2, 1])
     }
 
+    /// #810: while the page shows the low-resolution stand-in the image's
+    /// value says so, next to the scale when zoomed; the final image at 1×
+    /// has no value.
+    func testTheStandInIsNamedInTheImagesValue() {
+        let view = makeView(image: image(30, 40))
+        XCTAssertNil(view.imageView.accessibilityValue)
+        view.isLowResolution = true
+        XCTAssertEqual(view.imageView.accessibilityValue, "低解析度預覽")
+        view.zoom(to: 2, center: CGPoint(x: 150, y: 200), animated: false)
+        XCTAssertEqual(view.imageView.accessibilityValue, "2 倍，低解析度預覽")
+        view.setImage(image(300, 400))
+        view.isLowResolution = false
+        XCTAssertEqual(view.imageView.accessibilityValue, "2 倍", "the final image keeps the zoom")
+        XCTAssertEqual(view.zoomScale, 2, accuracy: 0.001)
+        view.resetZoom(animated: false)
+        XCTAssertNil(view.imageView.accessibilityValue)
+    }
+
     private func drainMainQueue() {
         let done = expectation(description: "main queue drained")
         DispatchQueue.main.async { done.fulfill() }
