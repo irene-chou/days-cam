@@ -22,7 +22,7 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
         var assetIDs: [String]
     }
 
-    /// One `thumbnail` or `displayImage` call.
+    /// One `thumbnail`, `displayImage` or `displayImageUpdates` call.
     struct ImageRequest: Equatable {
         let id: String
         let targetSize: CGSize
@@ -61,7 +61,7 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     private(set) var assetIDsCalls = 0
     /// The `thumbnail` calls, in order.
     private(set) var thumbnailRequests: [ImageRequest] = []
-    /// The `displayImage` calls, in order.
+    /// The `displayImage` and `displayImageUpdates` calls, in order.
     private(set) var displayImageRequests: [ImageRequest] = []
     /// The ids of the `fullImage` calls, in order, failed calls included.
     private(set) var fullImageRequests: [String] = []
@@ -85,6 +85,21 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
     /// Seconds `loadUserAlbums` waits before answering, to hold the album
     /// picker's loading state open (`-UITestAlbumListDelay`, #764).
     var albumListDelay: TimeInterval = 0
+    /// Seconds `displayImageUpdates` waits before its final image or its
+    /// failure, to hold a screen's loading state open (`-UITestImageDelay`,
+    /// #810). `displayImage`, `thumbnail` and `fullImage` do not wait.
+    var displayImageDelay: TimeInterval = 0
+    /// Makes `displayImageUpdates` deliver a low-resolution stand-in at once,
+    /// before the final image (`-UITestImageLowResFirst`, #810).
+    var servesLowResolutionFirst = false
+    /// Non-nil makes `displayImageUpdates` end by throwing it instead of
+    /// delivering the final image (`-UITestImageFailure`, #810).
+    var displayImageFailure: RecordAlbumError?
+    /// Awaited inside `displayImageUpdates` before the final image or the
+    /// failure: lets a test hold a read open.
+    var onDisplayImage: (@MainActor () async -> Void)?
+    /// How many times smaller each side of the low-resolution stand-in is.
+    static let lowResolutionDivisor: CGFloat = 8
     private var nextID = 1
 
     init(status: PHAuthorizationStatus = .authorized, assets: [Asset] = [], albums: [Album] = []) {
@@ -258,14 +273,53 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
 
     func displayImage(id: String, targetSize: CGSize) async -> UIImage? {
         displayImageRequests.append(ImageRequest(id: id, targetSize: targetSize))
-        var size = targetSize
-        if let ratio = assets.first(where: { $0.id == id })?.aspectRatio, ratio > 0 {
-            // Aspect-fit inside the target, like `PHImageManager` does.
-            size = ratio >= targetSize.width / max(targetSize.height, 1)
-                ? CGSize(width: targetSize.width, height: targetSize.width / ratio)
-                : CGSize(width: targetSize.height * ratio, height: targetSize.height)
+        return Self.solidImage(for: id, size: displaySize(id: id, targetSize: targetSize))
+    }
+
+    /// The pixels of the display image of `id` asked for at `targetSize`.
+    private func displaySize(id: String, targetSize: CGSize) -> CGSize {
+        guard let ratio = assets.first(where: { $0.id == id })?.aspectRatio, ratio > 0 else { return targetSize }
+        // Aspect-fit inside the target, like `PHImageManager` does.
+        return ratio >= targetSize.width / max(targetSize.height, 1)
+            ? CGSize(width: targetSize.width, height: targetSize.width / ratio)
+            : CGSize(width: targetSize.height * ratio, height: targetSize.height)
+    }
+
+    /// The final image is `displayImage`'s. With `servesLowResolutionFirst`
+    /// a stand-in an eighth the size on each side comes first, at once;
+    /// `displayImageDelay` and `onDisplayImage` hold back what follows, and
+    /// `displayImageFailure` replaces the final image.
+    func displayImageUpdates(id: String, targetSize: CGSize) -> AsyncThrowingStream<DisplayImageUpdate, Error> {
+        displayImageRequests.append(ImageRequest(id: id, targetSize: targetSize))
+        let size = displaySize(id: id, targetSize: targetSize)
+        let divisor = Self.lowResolutionDivisor
+        let lowResolution = servesLowResolutionFirst && size.width > 0 && size.height > 0
+            ? Self.solidImage(for: id, size: CGSize(width: max(1, (size.width / divisor).rounded()),
+                                                    height: max(1, (size.height / divisor).rounded())))
+            : nil
+        let delay = displayImageDelay
+        return AsyncThrowingStream { continuation in
+            let task = Task { @MainActor [weak self] in
+                if let lowResolution {
+                    continuation.yield(DisplayImageUpdate(image: lowResolution, isFinal: false))
+                }
+                if delay > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                }
+                await self?.onDisplayImage?()
+                if Task.isCancelled {
+                    continuation.finish(throwing: CancellationError())
+                } else if let failure = self?.displayImageFailure {
+                    continuation.finish(throwing: failure)
+                } else if let image = FakeRecordAlbumLibrary.solidImage(for: id, size: size) {
+                    continuation.yield(DisplayImageUpdate(image: image, isFinal: true))
+                    continuation.finish()
+                } else {
+                    continuation.finish(throwing: RecordAlbumError.imageUnavailable)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
         }
-        return Self.solidImage(for: id, size: size)
     }
 
     func fullImage(id: String, progress: @escaping @Sendable (Double) -> Void) async throws -> UIImage {
@@ -273,7 +327,7 @@ final class FakeRecordAlbumLibrary: RecordAlbumLibrary {
         if let failure { throw failure }
         progress(1)
         guard let image = Self.solidImage(for: id, size: CGSize(width: 64, height: 64)) else {
-            throw RecordAlbumError.failed("無法載入照片")
+            throw RecordAlbumError.imageUnavailable
         }
         return image
     }
@@ -355,7 +409,10 @@ extension FakeRecordAlbumLibrary {
     /// `notDetermined` is undecided until asked, then grants full access);
     /// `-UITestMixedAspects` alternates portrait and landscape photos;
     /// `-UITestAspects a,b,…` gives them those ratios in turn;
-    /// `-UITestAlbumListDelay <seconds>` slows the album list (#764).
+    /// `-UITestAlbumListDelay <seconds>` slows the album list (#764);
+    /// `-UITestImageDelay <seconds>`, `-UITestImageLowResFirst` and
+    /// `-UITestImageFailure` slow, stage and fail the images read for the
+    /// viewer and the two export previews (`displayImageUpdates`, #810).
     static func forUITests(arguments: [String] = ProcessInfo.processInfo.arguments,
                            environment: [String: String] = ProcessInfo.processInfo.environment,
                            calendar: Calendar = .autoupdatingCurrent) -> FakeRecordAlbumLibrary? {
@@ -384,6 +441,12 @@ extension FakeRecordAlbumLibrary {
            let delay = Double(arguments[delayIndex + 1]) {
             fake.albumListDelay = delay
         }
+        if let delayIndex = arguments.firstIndex(of: "-UITestImageDelay"), arguments.indices.contains(delayIndex + 1),
+           let delay = Double(arguments[delayIndex + 1]) {
+            fake.displayImageDelay = delay
+        }
+        fake.servesLowResolutionFirst = arguments.contains("-UITestImageLowResFirst")
+        if arguments.contains("-UITestImageFailure") { fake.displayImageFailure = .imageUnavailable }
         return fake
     }
 }

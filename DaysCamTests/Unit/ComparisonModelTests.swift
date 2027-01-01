@@ -223,6 +223,25 @@ final class ComparisonModelTests: XCTestCase {
         XCTAssertFalse(model.isExporting)
     }
 
+    /// #810-2: the comparison export composes the two `fullImage` originals;
+    /// the screen-sized images of its preview are not its source, even with
+    /// a library that serves low-resolution stand-ins to the screen.
+    func testExportComposesOnlyTheOriginals() async {
+        let log = ComposeLog()
+        let library = makeLibrary()
+        library.servesLowResolutionFirst = true
+        let model = makeModel(library: library, log: log)
+        await model.makePreview()
+        let screenReads = library.displayImageRequests.count
+        XCTAssertEqual(library.fullImageRequests, [], "a preview reads no original")
+        await model.export()
+        XCTAssertEqual(library.fullImageRequests, ["p1", "p10"], "2")
+        XCTAssertEqual(library.displayImageRequests.count, screenReads, "2 the export reads no screen image")
+        XCTAssertEqual(log.all.last?.side, 2160)
+        XCTAssertEqual(log.all.last?.leftSize, CGSize(width: 64, height: 64), "2 the fake's original")
+        XCTAssertEqual(log.all.last?.rightSize, CGSize(width: 64, height: 64), "2 the fake's original")
+    }
+
     /// 7: a refused save shows the permission text with 前往設定, keeps the
     /// sheet and never finishes as exported.
     func testPermissionFailureUsesTheExportText() async {

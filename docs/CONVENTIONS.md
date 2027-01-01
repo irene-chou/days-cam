@@ -12,7 +12,7 @@
 
 **共用測試情境**（卡片另寫除外）：`DAYSCAM_FAKE_TODAY=2026-01-10`（`#if DEBUG` 時間覆寫），設定檔「小寶」起始日 2026-01-01、`dayOne`、只顯示天數 → 疊字 `第 10 天`。
 
-**2.0 UI 測試 launch argument**（由對應卡實作，合併後補實際行為）：`-UITestRecordPhotos <n>`（假圖庫帶 n 張照片，`creationDate` 從 `DAYSCAM_FAKE_TODAY` 往回每天一張，#616）、`-UITestOpenFirstRecord`（啟動直接進第一本相簿的照片牆，#618）、`-UITestOpenExport`（啟動直接進匯出頁，#620）。 `-UITestAddPhotosPick <n>`（假圖庫多放 n 張不在相簿裡的照片，「加入照片」不開系統選照片畫面、直接選這 n 張）與 `-UITestAddPhotosDelay <秒>`（加入時等這麼久，用來看處理中膠囊，#805）。
+**2.0 UI 測試 launch argument**（由對應卡實作，合併後補實際行為）：`-UITestRecordPhotos <n>`（假圖庫帶 n 張照片，`creationDate` 從 `DAYSCAM_FAKE_TODAY` 往回每天一張，#616）、`-UITestOpenFirstRecord`（啟動直接進第一本相簿的照片牆，#618）、`-UITestOpenExport`（啟動直接進匯出頁，#620）。 `-UITestAddPhotosPick <n>`（假圖庫多放 n 張不在相簿裡的照片，「加入照片」不開系統選照片畫面、直接選這 n 張）與 `-UITestAddPhotosDelay <秒>`（加入時等這麼久，用來看處理中膠囊，#805）。 `-UITestImageDelay <秒>`（畫面用的讀圖等這麼久才回最終圖或失敗）、`-UITestImageLowResFirst`（先立刻回一張低解析度圖）、`-UITestImageFailure`（讀圖失敗）：只作用在 `displayImageUpdates`（檢視頁、匯出面板預覽、文字樣式頁預覽），`thumbnail`、`displayImage`、`fullImage` 不受影響（#810）。
 
 **設計稿是視覺依據，PRD 是規格依據**，兩者衝突時照 PRD。驗收指令寫法見 [WORKFLOW 驗收指令規則](WORKFLOW.md#驗收指令規則)。
 
@@ -42,6 +42,14 @@
 4. **等待中要擋住會重複觸發同一件事的按鈕**（view 停用，view model 也要擋第二次呼叫）；失敗時提示消失並照原本的方式報錯。
 5. **測試**：view model 用會暫停的假圖庫（`AlbumCreationLatch`、`FakeRecordAlbumLibrary.onAddAssets`／`onCreateAlbum`、`GatedAlbumLibrary`）驗證「進行中有狀態、成功／失敗／逾時後清掉」；UI 測試用 launch argument 讓工作慢下來，不在產品路徑加 `sleep`。
 6. 同步在主執行緒做完的工作（寫設定檔、讀相簿清單）畫面來不及更新，加提示沒有用；慢到有感時要另開卡把工作移出主執行緒。
+7. **圖片載入**（#810，檢視頁、匯出面板預覽、文字樣式頁預覽）：畫面用的圖走 `RecordAlbumLibrary.displayImageUpdates`，圖庫手邊有低解析度圖就先回一張（`isFinal == false`），最終圖到了再回一張；讀不到以 throw 結束。畫面狀態統一用 `DisplayImageLoader`＋`ImageLoadStatusView`：
+   - 開始讀圖後 **0.3 秒**還沒有任何圖才在圖的位置中央顯示 `ProgressView`（本機照片不閃一下）；有圖（含低解析度圖）就不顯示。最終圖到了直接換上，不做過場。
+   - 讀圖失敗（含離線下載不到 iCloud 原圖）顯示圖示加「無法載入照片」，不留空白，也不留著低解析度圖冒充成品；沒有重試鍵，換頁或重開會重讀。
+   - 同一張照片已經有清楚的圖時重讀（改樣式、放大後要更大的圖），不會被低解析度圖或失敗蓋掉；換另一張照片時舊圖最多留 0.3 秒，之後換成轉圈。
+   - 顏色用該畫面現有的 token，不新增顏色；identifier 為 `<前綴>Loading`／`<前綴>LoadFailed`（`photoDetail`、`batchExportPreview`、`exportPreview`）。檢視頁顯示低解析度圖時，`photoDetailImage` 的 accessibility value 是「低解析度預覽」。
+   - 等圖期間不擋「匯出」：匯出與烘焙只讀 `fullImage`，**低解析度圖與畫面用的圖都不可以當成匯出、烘焙或存檔的來源**。
+   - 照片牆格子與對比卡縮圖（`thumbnail`）維持灰底佔位，不加轉圈。
+   - 測試：`FakeRecordAlbumLibrary` 的 `displayImageDelay`／`servesLowResolutionFirst`／`displayImageFailure`／`onDisplayImage`；0.3 秒的判斷用 `DisplayImageLoader(sleep:)` 注入。
 
 ## 易誤判處（不要報成回歸）
 
@@ -77,4 +85,4 @@
     - **文字樣式頁只有左上「收起」一顆關閉鍵**（#787／PR #799）：左上是 `chevron.down`「收起」（`exportCloseButton`），面板標題列右邊沒有打勾，圖層詳情頁也一樣；`xmark`「取消」（`exportCancelButton`）與 `checkmark`「完成」（`stylePanelDoneButton`）已移除，不是漏畫。改動一改就存，「收起」不還原；圖示向下不向左是人類確認過的（PRD-2.0 FR-19.1）。
     - **相簿列表沒有排序鈕，長按拖曳排序**（#767 → PR #770，取代 #768 的排序選單）：順序就是 `profiles` 陣列順序，沒有把手；相機切換選單同順序，非「最近更新」順序不是 bug。
 21. **檢視頁「匯出」、照片牆「拍照」是大膠囊，檢視頁底列和照片牆選取列長得不一樣**（2026-12-31 人類裁定，#774）：兩顆主按鈕高 52pt、撐滿整列（`PrimaryActionBar.swift`）；檢視頁「文字樣式」移到導覽列右上角（只有圖示，18 說的「右上沒有 ⋯」仍成立），底部「刪除」是右側沒有文字的 44pt 圖示鍵。照片牆選取列仍是 `SelectionActionBar` 的等寬圖示鍵，兩者不再同高同位置，不是漏改；identifier 全部沿用。
-22. **等待中的提示是刻意的**（#805）：加入照片等待中，照片牆在 toast 的位置出現處理中膠囊「正在加入 N 張照片…」（`busyToast`），「加入照片」（`addPhotosButton`）停用，成功後不另外跳「已加入」；選取列與檢視頁的「刪除」在移除／刪除進行中（含系統確認框還開著時）換成轉圈並停用，「匯出」一併停用；「照片」App 相簿頁的「建立新相簿」列建立中換成轉圈並停用。權限說明頁「繼續」從按下到補建相簿結束都是轉圈並停用。這些停用與轉圈不是回歸，規則見[等待中的提示](#等待中的提示ui)。
+22. **等待中的提示是刻意的**（#805）：加入照片等待中，照片牆在 toast 的位置出現處理中膠囊「正在加入 N 張照片…」（`busyToast`），「加入照片」（`addPhotosButton`）停用，成功後不另外跳「已加入」；選取列與檢視頁的「刪除」在移除／刪除進行中（含系統確認框還開著時）換成轉圈並停用，「匯出」一併停用；「照片」App 相簿頁的「建立新相簿」列建立中換成轉圈並停用。權限說明頁「繼續」從按下到補建相簿結束都是轉圈並停用。這些停用與轉圈不是回歸，規則見[等待中的提示](#等待中的提示ui)。 **圖片載入**（#810）：檢視頁、匯出面板預覽、文字樣式頁預覽的圖可能先模糊再變清楚（含放大後重讀），等超過 0.3 秒出現轉圈，讀不到顯示「無法載入照片」；這些都是刻意的。`displayImage`（對比圖預覽）與 `thumbnail` 仍只回一張最終圖。

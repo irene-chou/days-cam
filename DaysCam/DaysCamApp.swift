@@ -58,7 +58,9 @@ struct DaysCamApp: App {
     /// on the last used record's `fallbackAssetIDs`, as if taken under
     /// limited access (#680). `-UITestAddPhotosPick <n>` adds `n` photos
     /// outside the album for 加入照片 to pick, and `-UITestAddPhotosDelay
-    /// <seconds>` holds that add open (#805).
+    /// <seconds>` holds that add open (#805). `-UITestImageDelay <seconds>`,
+    /// `-UITestImageLowResFirst` and `-UITestImageFailure` hold, stage and
+    /// fail the images read for the screen (#810).
     private static func makeRecordAlbumLibrary(for profileStore: ProfileStore) -> any RecordAlbumLibrary {
         #if DEBUG
         if let fake = FakeRecordAlbumLibrary.forUITests() {
@@ -77,6 +79,9 @@ struct DaysCamApp: App {
                                                      assetIDs: assets.map(\.id).filter { !fallbackIDs.contains($0) })
             let library = FakeRecordAlbumLibrary(status: fake.status, assets: assets, albums: [album])
             library.albumListDelay = fake.albumListDelay
+            library.displayImageDelay = fake.displayImageDelay
+            library.servesLowResolutionFirst = fake.servesLowResolutionFirst
+            library.displayImageFailure = fake.displayImageFailure
             for id in UITestAddPhotos.pickedIDs() ?? [] {
                 library.addAsset(FakeRecordAlbumLibrary.Asset(id: id, creationDate: DayCountCalculator().now()))
             }

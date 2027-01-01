@@ -165,12 +165,14 @@ struct PhotoDetailView: View {
 }
 
 /// One page: the photo, marked with the record's overlay (FR-18.2, #745),
-/// which can be pinched, double-tapped and dragged (#788).
+/// which can be pinched, double-tapped and dragged (#788). While the photo
+/// loads the page shows a low-resolution stand-in if there is one, else a
+/// spinner after 0.3 seconds; 無法載入照片 when it cannot load (#810).
 private struct PhotoDetailPage: View {
     @ObservedObject var model: PhotoDetailModel
     let photo: RecordPhoto
 
-    @State private var image: UIImage?
+    @StateObject private var loader = DisplayImageLoader()
     /// How many times the page's pixels the image is loaded at: more than 1
     /// once a zoom has settled, so the enlarged photo stays sharp.
     @State private var detailScale = PhotoZoom.minimumScale
@@ -188,14 +190,17 @@ private struct PhotoDetailPage: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                if let image {
+                if let image = loader.image {
                     // The whole marked image zooms, its overlay with it.
                     ZoomableImageView(image: image,
+                                      isFinal: loader.isFinal,
                                       isCurrent: model.selectedID == photo.id,
                                       reducesMotion: reduceMotion) { scale in
                         detailScale = PhotoZoom.detailScale(for: scale)
                     }
                 }
+                // On the page's own background, so the ink tokens (#810).
+                ImageLoadStatusView(loader: loader, color: CameraTheme.inkSecondary, identifierPrefix: "photoDetail")
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .task(id: Key(photoID: photo.id, profile: model.profile, size: proxy.size, detailScale: detailScale)) {
@@ -203,14 +208,7 @@ private struct PhotoDetailPage: View {
                 let pixels = CGSize(width: proxy.size.width * displayScale * detailScale,
                                     height: proxy.size.height * displayScale * detailScale)
                 guard pixels.width > 0, pixels.height > 0 else { return }
-                // The original shows until the baked one is ready.
-                if image == nil,
-                   let plain = await model.plainImage(for: photo, targetSize: pixels) {
-                    image = plain
-                }
-                if let loaded = await model.pageImage(for: photo, targetSize: pixels), !Task.isCancelled {
-                    image = loaded
-                }
+                await loader.load(subject: photo.id, updates: model.pageImageUpdates(for: photo, targetSize: pixels))
             }
         }
     }
