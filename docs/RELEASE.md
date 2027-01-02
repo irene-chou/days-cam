@@ -21,7 +21,7 @@
 
 1. Lead 從選定的 `main` commit 開 `release/<版本>-<build 號>`，改版號／build 號，開升版 PR。PR 內文寫明基準 commit，「此版本的新增功能」只列這個分支裡有的東西。
 2. 之後 `main` 再有合併，**不更新 release 分支**（不 merge main、不 rebase）。只有「這一版一定要帶」的修正才進來：修正照常先合併進 `main`，再由 Lead cherry-pick 到 release 分支並在 PR 留言記錄；每次 push 會重跑 CI，所以要帶的修正集中一次進。帶不帶由人類決定。
-3. CI 在 release 分支的最新 commit 全綠、review gate 滿足後定案。分片因排不到執行機被取消不算通過，只重跑被取消的分片。
+3. CI 在 release 分支的最新 commit 全綠、review gate 滿足後定案。分片因排不到執行機被取消不算通過，只重跑被取消的分片。失敗的 UI 測試 CI 會在同一個 job 內自動重試一次，重試後通過算通過，但會列在 job summary 的「重試後通過」（見 [WORKFLOW](WORKFLOW.md#開發)）。
 4. **從 release 分支那個測過的 commit 封存上傳**，不是從 `main`：在乾淨的 worktree checkout 該 SHA 後照下面的步驟做。上傳成功後打 tag `v<版本>-<build 號>`（例如 `v2.1.0-2`）並 push tag；build 號與 SHA 記在升版 PR。上傳要人類明確同意才做。
 5. 上傳後再把升版 PR 合併回 `main`（內容只有版號／build 號與隨行文件），不需要再等 CI。`project.yml` 有衝突就在 release 分支 merge `main` 解掉，這時的 CI 結果只供參考，已上傳的 build 以 tag 為準。
 6. 發版期間合併進 `main` 的其他變更不在這一版，留到下一版。
