@@ -168,6 +168,7 @@ struct DaysCamApp: App {
     private static func makeProfileStore() -> ProfileStore {
         let profileStore = ProfileStore(directory: uiTestProfileDirectory, seedsFreshInstall: seedsFreshInstall)
         profileStore.load()
+        applyUITestSeedStartDate(to: profileStore)
         applyUITestSecondRecord(to: profileStore)
         applyUITestOverlay(to: profileStore)
         applyUITestFilmDate(to: profileStore)
@@ -258,6 +259,56 @@ struct DaysCamApp: App {
         return nil
         #endif
     }
+
+    /// UI tests pass `-UITestSeedStartDate <yyyy-MM-dd>` with
+    /// `-UITestFreshProfiles` to start the seeded record on that day instead
+    /// of today (`DAYSCAM_FAKE_TODAY`), so one launch gives "started
+    /// 2026-01-01, today 2026-01-10" (#825). Debug builds only.
+    private static func applyUITestSeedStartDate(to profileStore: ProfileStore) {
+        #if DEBUG
+        guard let directory = uiTestProfileDirectory else { return }
+        seedUITestStartDate(in: profileStore, directory: directory, arguments: ProcessInfo.processInfo.arguments)
+        #endif
+    }
+
+    #if DEBUG
+    /// Marker left in a UI test profile directory once
+    /// `-UITestSeedStartDate` has been applied there.
+    static let uiTestSeedStartDateMarker = ".uitest-seed-start-date-applied"
+
+    /// Sets the start date of what `profileStore` holds to the day given by
+    /// `-UITestSeedStartDate` in `arguments`. Only the first launch on
+    /// `directory` does it: a marker file keeps a relaunch from undoing a
+    /// start date the test changed afterwards. A missing or malformed date
+    /// does nothing and leaves no marker.
+    static func seedUITestStartDate(in profileStore: ProfileStore, directory: URL, arguments: [String]) {
+        guard let flag = arguments.firstIndex(of: "-UITestSeedStartDate"),
+              arguments.indices.contains(flag + 1),
+              let startDate = uiTestStartDate(arguments[flag + 1]) else { return }
+        let marker = directory.appendingPathComponent(uiTestSeedStartDateMarker)
+        guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+        for var profile in profileStore.profiles {
+            profile.startDate = startDate
+            _ = try? profileStore.updateAndWait(profile)
+        }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: marker.path, contents: nil)
+    }
+
+    /// Parses `yyyy-MM-dd` into year/month/day components; nil unless it is
+    /// exactly that shape and names a real day.
+    static func uiTestStartDate(_ raw: String) -> DateComponents? {
+        let parts = raw.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
+        let components = DateComponents(year: year, month: month, day: day)
+        let calendar = Calendar(identifier: .gregorian)
+        guard let resolved = calendar.date(from: components) else { return nil }
+        let roundTripped = calendar.dateComponents([.year, .month, .day], from: resolved)
+        guard roundTripped.year == year, roundTripped.month == month, roundTripped.day == day else { return nil }
+        return components
+    }
+    #endif
 
     /// UI tests pass `-UITestSecondRecord <name>` to add a second record of
     /// that name, starting the same day as the first, when there is only

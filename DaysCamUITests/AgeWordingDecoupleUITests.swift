@@ -11,19 +11,11 @@ final class AgeWordingDecoupleUITests: XCTestCase {
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
-        // Seed the default profile on 2023-08-05 (奶茶's birthday), then
-        // relaunch on 2026-10-12 into the same profile directory.
-        let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2023-08-05"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
+        // The default profile starts on 2023-08-05 (奶茶's birthday); today
+        // is 2026-10-12.
         app = XCUIApplication()
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-10-12"
-        XCTAssertTrue(app.launchOnRecordEditor(profiles: profiles), "the record editor is up")
+        XCTAssertTrue(app.launchOnRecordEditor(extraArguments: ["-UITestSeedStartDate", "2023-08-05"]), "the record editor is up")
         XCTAssertTrue(app.buttons["rulesUnit_day"].waitForExistence(timeout: 5))
     }
 

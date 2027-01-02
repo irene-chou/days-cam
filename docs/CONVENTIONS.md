@@ -12,7 +12,7 @@
 
 **共用測試情境**（卡片另寫除外）：`DAYSCAM_FAKE_TODAY=2026-01-10`（`#if DEBUG` 時間覆寫），設定檔「小寶」起始日 2026-01-01、`dayOne`、只顯示天數 → 疊字 `第 10 天`。
 
-**2.0 UI 測試 launch argument**（由對應卡實作，合併後補實際行為）：`-UITestRecordPhotos <n>`（假圖庫帶 n 張照片，`creationDate` 從 `DAYSCAM_FAKE_TODAY` 往回每天一張，#616）、`-UITestOpenFirstRecord`（啟動直接進第一本相簿的照片牆，#618）、`-UITestOpenExport`（啟動直接進匯出頁，#620）。 `-UITestAddPhotosPick <n>`（假圖庫多放 n 張不在相簿裡的照片，「加入照片」不開系統選照片畫面、直接選這 n 張）與 `-UITestAddPhotosDelay <秒>`（加入時等這麼久，用來看處理中膠囊，#805）。 `-UITestImageDelay <秒>`（畫面用的讀圖等這麼久才回最終圖或失敗）、`-UITestImageLowResFirst`（先立刻回一張低解析度圖）、`-UITestImageFailure`（讀圖失敗）：只作用在 `displayImageUpdates`（檢視頁、匯出面板預覽、文字樣式頁預覽），`thumbnail`、`displayImage`、`fullImage` 不受影響（#810）。
+**2.0 UI 測試 launch argument**（由對應卡實作，合併後補實際行為）：`-UITestRecordPhotos <n>`（假圖庫帶 n 張照片，`creationDate` 從 `DAYSCAM_FAKE_TODAY` 往回每天一張，#616）、`-UITestOpenFirstRecord`（啟動直接進第一本相簿的照片牆，#618）、`-UITestOpenExport`（啟動直接進匯出頁，#620）。 `-UITestSeedStartDate <yyyy-MM-dd>`（和 `-UITestFreshProfiles` 一起帶：該目錄第一次啟動時把預建相簿的起始日改成這一天，取代先用 `DAYSCAM_FAKE_TODAY=<起始日>` 多啟動一次的舊寫法；同一個目錄重新啟動不再改，測試中途改過的起始日不會被蓋回去；沒給值或格式不對就不動作。新的 UI 測試要「起始日 ≠ 今天」一律用它，不要再寫 `seeding` 那段，#825）。 `-UITestAddPhotosPick <n>`（假圖庫多放 n 張不在相簿裡的照片，「加入照片」不開系統選照片畫面、直接選這 n 張）與 `-UITestAddPhotosDelay <秒>`（加入時等這麼久，用來看處理中膠囊，#805）。 `-UITestImageDelay <秒>`（畫面用的讀圖等這麼久才回最終圖或失敗）、`-UITestImageLowResFirst`（先立刻回一張低解析度圖）、`-UITestImageFailure`（讀圖失敗）：只作用在 `displayImageUpdates`（檢視頁、匯出面板預覽、文字樣式頁預覽），`thumbnail`、`displayImage`、`fullImage` 不受影響（#810）。
 
 **設計稿是視覺依據，PRD 是規格依據**，兩者衝突時照 PRD。驗收指令寫法見 [WORKFLOW 驗收指令規則](WORKFLOW.md#驗收指令規則)。
 

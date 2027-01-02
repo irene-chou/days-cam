@@ -12,20 +12,14 @@ final class PhotoWallUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Seeds one record starting 2026-01-01, then launches on 2026-01-10 with
+    /// Launches once, on 2026-01-10, with one record starting 2026-01-01 and
     /// `photos` generated photos, one per day ending that day, all in the
     /// record's album, and opens the record.
     private func launchWall(photos: Int, startDate: String = "2026-01-01", arguments: [String] = []) {
         let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = startDate
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
         app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
+                                "-UITestSeedStartDate", startDate,
                                 "-UITestRecordPhotos", "\(photos)", "-UITestBindAlbum"] + arguments
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
         app.launch()

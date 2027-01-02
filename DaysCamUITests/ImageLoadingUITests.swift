@@ -19,19 +19,13 @@ final class ImageLoadingUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Seeds one record starting 2026-01-01, then launches on 2026-01-10 with
+    /// Launches once, on 2026-01-10, with one record starting 2026-01-01 and
     /// five photos, one per day ending that day, and opens the record.
     private func launchWall(arguments: [String]) {
         let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
         app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
+                                "-UITestSeedStartDate", "2026-01-01",
                                 "-UITestRecordPhotos", "5", "-UITestBindAlbum", "-UITestMixedAspects"] + arguments
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
         app.launch()

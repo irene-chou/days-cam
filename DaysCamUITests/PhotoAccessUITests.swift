@@ -12,18 +12,12 @@ final class PhotoAccessUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Seeds one record, then launches on its photo wall with `access`.
+    /// Launches once on the photo wall of one record, with `access`.
     private func launchWall(access: String, photos: Int = 5) {
         let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
         app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
+                                "-UITestSeedStartDate", "2026-01-01",
                                 "-UITestRecordPhotos", "\(photos)", "-UITestPhotoAccess", access,
                                 "-limitedNoticeDismissed", "NO"]
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"

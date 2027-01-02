@@ -20,19 +20,13 @@ final class BatchExportUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Seeds one record starting 2026-01-01, then launches on 2026-01-10 with
+    /// Launches once, on 2026-01-10, with one record starting 2026-01-01 and
     /// `photos` generated photos in the record's album and opens the record.
     private func launchWall(photos: Int, arguments: [String] = []) {
         let profiles = UUID().uuidString
-        let seeding = XCUIApplication()
-        seeding.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles]
-        seeding.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-01"
-        seeding.launch()
-        XCTAssertTrue(seeding.openCamera())
-        seeding.terminate()
-
         app = XCUIApplication()
         app.launchArguments += ["-UITestSkipOnboarding", "-UITestOpenFirstRecord", "-UITestFreshProfiles", profiles,
+                                "-UITestSeedStartDate", "2026-01-01",
                                 "-UITestRecordPhotos", "\(photos)", "-UITestBindAlbum"] + arguments
         app.launchEnvironment["DAYSCAM_FAKE_TODAY"] = "2026-01-10"
         app.launch()
