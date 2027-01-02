@@ -2,10 +2,18 @@
 # Runs only on release PRs (head branch `release/*`, which bump the version or build number), manually,
 # or nightly against `main`, to save macOS runner minutes; everyday PRs run their related test classes
 # locally (see docs/WORKFLOW.md).
-# Unit tests and four UI-test shards run as parallel jobs: run serially the UI
-# tests alone took ~50 min, while each shard now takes ~12 min. Shards are packed
-# from scripts/ui-test-timings.json by scripts/ui-test-shard.py; refresh that
-# file from a run's per-class durations when the shard times drift apart.
+# Unit tests and four UI-test shards run as parallel jobs (run serially the UI tests alone took ~50 min).
+#
+# Shard timings maintain themselves (#824):
+# - `plan` packs the UI test classes into shards once per run (scripts/ui-test-shard.py), using the
+#   `ui-test-timings` artifact of the latest earlier run; the committed scripts/ui-test-timings.json
+#   is only the fallback for when no artifact can be fetched.
+# - each UI shard retries a failed test once in the same job, lists tests that passed only on retry in
+#   its job summary, and uploads its measured per-class durations (scripts/ui-test-results.py).
+# - `timings` merges those into a new `ui-test-timings` artifact for the next run
+#   (scripts/ui-test-merge-timings.py) and writes an estimate-vs-measured table to the run summary.
+# Measured on run 53203544056 (2027-01-02, 31 UI test classes): the `Test` step took 1436-1463 s
+# (~24 min) in each of the four shards, of which ~80-160 s is not test time; unit tests ~10 min.
 #
 # Nightly (#822): `gate` skips the macOS jobs when `main` has no recent commit, and `report` opens
 # (or comments on) a `bug` issue titled "main 每晚測試失敗（…）" when a shard fails. A shard that is
@@ -35,6 +43,9 @@ on:
 # Jobs that need more ask for it themselves.
 permissions:
   contents: read
+
+env:
+  UI_SHARD_COUNT: 4
 
 jobs:
   # Nightly only: decides whether the macOS jobs are worth running.
@@ -79,12 +90,106 @@ jobs:
         echo "tests=$TESTS" >> "$GITHUB_OUTPUT"
         echo "selftest=$SELFTEST" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: test (${{ matrix.suite }})
+  # Decides once per run which UI test classes go to which shard.
+  # "Re-run failed jobs" does not re-run this job, so a re-run shard gets the same classes as
+  # in the first attempt even if a newer timings artifact exists by then. That is intended.
+  plan:
+    name: plan UI shards
     needs: gate
-    # `gate` is skipped outside the nightly path, so a status function is needed for this job to run at all.
+    # Same condition as `build`: no plan when the macOS jobs will not run (everyday PRs, `simulate` runs,
+    # a night without new commits). `gate` is skipped outside the nightly path, hence the status function.
     if: >-
       !cancelled() && (
+        startsWith(github.head_ref, 'release/') ||
+        (github.event_name == 'workflow_dispatch' && inputs.simulate == 'none') ||
+        needs.gate.outputs.tests == 'true'
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To list and download the `ui-test-timings` artifact of an earlier run.
+      actions: read
+    outputs:
+      # Output of `ui-test-shard.py --plan`: per shard its `-only-testing:` list and estimated seconds.
+      plan: ${{ steps.pack.outputs.plan }}
+      # The timings the plan was made from; `timings` merges this run's measurements into them.
+      timings: ${{ steps.pack.outputs.timings }}
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Fetch the latest timings
+      id: fetch
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        REPO_ID: ${{ github.repository_id }}
+      run: |
+        # Newest unexpired `ui-test-timings` artifact whose run came from this repository (not a fork).
+        # Any failure below falls back to the committed file; it never fails the run.
+        FILE=scripts/ui-test-timings.json
+        SOURCE="repo 內的 \`scripts/ui-test-timings.json\`（備用）"
+        FOUND=$(gh api "repos/$REPO/actions/artifacts?name=ui-test-timings&per_page=100" \
+          | jq -r --argjson repo "$REPO_ID" '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == $repo)]
+              | sort_by(.created_at) | last | select(. != null) | "\(.id) \(.workflow_run.id)"') || FOUND=""
+        if [ -n "$FOUND" ]; then
+          read -r ARTIFACT_ID SOURCE_RUN <<<"$FOUND"
+          DOWNLOADED="$RUNNER_TEMP/ui-test-timings.json"
+          if gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/ui-test-timings.zip" \
+            && unzip -p "$RUNNER_TEMP/ui-test-timings.zip" ui-test-timings.json > "$DOWNLOADED" \
+            && jq -e 'type == "object" and length > 0 and all(.[]; type == "number")' "$DOWNLOADED" > /dev/null; then
+            FILE="$DOWNLOADED"
+            SOURCE="run [$SOURCE_RUN]($GITHUB_SERVER_URL/$REPO/actions/runs/$SOURCE_RUN) 的 artifact \`ui-test-timings\`"
+          else
+            echo "::warning::ui-test-timings artifact $ARTIFACT_ID (run $SOURCE_RUN) could not be downloaded or is not valid; using the committed timings"
+            SOURCE="$SOURCE；run $SOURCE_RUN 的 artifact 下載失敗或內容無效"
+          fi
+        else
+          SOURCE="$SOURCE；找不到可用的 \`ui-test-timings\` artifact"
+        fi
+        echo "file=$FILE" >> "$GITHUB_OUTPUT"
+        # `tee`: job summaries cannot be read through the API, so the source is in the log as well.
+        echo "計時來源：$SOURCE" | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - name: Pack shards
+      id: pack
+      env:
+        TIMINGS_FILE: ${{ steps.fetch.outputs.file }}
+      run: |
+        PLAN=$(python3 scripts/ui-test-shard.py --timings "$TIMINGS_FILE" --plan "$UI_SHARD_COUNT")
+        echo "plan=$PLAN" >> "$GITHUB_OUTPUT"
+        echo "timings=$(jq -c . "$TIMINGS_FILE")" >> "$GITHUB_OUTPUT"
+        {
+          echo
+          echo "| 分片 | 預估秒數 | class 數 |"
+          echo "|---|---|---|"
+          jq -r '.shards[] | "| ui-\(.index + 1) | \(.estimate) | \(.classes | length) |"' <<<"$PLAN"
+          echo
+          echo "計時裡沒有的 class（以中位數估）：$(jq -r '.missing | if length == 0 then "無" else join("、") end' <<<"$PLAN")"
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - name: Check that the shards cover every UI test class exactly once
+      env:
+        PLAN: ${{ steps.pack.outputs.plan }}
+      run: |
+        # Compared against an independent scan, and on the very lists the shards will run.
+        grep -hoE '^\s*(final\s+)?class\s+\w+\s*:\s*XCTestCase\b' DaysCamUITests/*.swift \
+          | sed -E 's/^\s*(final\s+)?class\s+(\w+).*/\2/' | sort > "$RUNNER_TEMP/expected.txt"
+        jq -r '.shards[].selection' <<<"$PLAN" | tr ' ' '\n' \
+          | sed 's|^-only-testing:DaysCamUITests/||' | sort > "$RUNNER_TEMP/planned.txt"
+        test -s "$RUNNER_TEMP/expected.txt"
+        test "$(jq '.shards | length' <<<"$PLAN")" = "$UI_SHARD_COUNT"
+        if ! diff "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/planned.txt"; then
+          echo "::error::The shards do not cover every UI test class exactly once (< only in DaysCamUITests/, > only in the plan)"
+          exit 1
+        fi
+
+  build:
+    name: test (${{ matrix.suite }})
+    needs: [gate, plan]
+    # `gate` is skipped outside the nightly path, so a status function is needed for this job to run at all.
+    # ...and the plan must have succeeded: without it the UI shards have no test list.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && (
         startsWith(github.head_ref, 'release/') ||
         (github.event_name == 'workflow_dispatch' && inputs.simulate == 'none') ||
         needs.gate.outputs.tests == 'true'
@@ -100,8 +205,6 @@ jobs:
           - { suite: ui-2, shard: 1 }
           - { suite: ui-3, shard: 2 }
           - { suite: ui-4, shard: 3 }
-    env:
-      UI_SHARD_COUNT: 4
 
     steps:
     - uses: actions/checkout@v4
@@ -155,15 +258,26 @@ jobs:
         xcrun simctl install "$UDID" "$APP"
         xcrun simctl privacy "$UDID" grant photos com.irenechou.DaysCam
 
+    # UI shards retry a failed test once in the same job (a flaky UI test used to cost a whole
+    # 25-35 min shard re-run); a test that passes on the retry leaves the job green and is listed
+    # in the job summary by the next step. Unit tests are not retried: a unit failure is real.
     - name: Test
+      env:
+        UI_SELECTION: ${{ matrix.suite != 'unit' && fromJSON(needs.plan.outputs.plan).shards[matrix.shard].selection || '' }}
       run: |
         set -o pipefail
         if [ "${{ matrix.suite }}" = unit ]; then
           SELECTION="-only-testing:DaysCamTests"
+          RETRY=""
         else
-          SELECTION=$(python3 scripts/ui-test-shard.py "${{ matrix.shard }}" "$UI_SHARD_COUNT")
+          SELECTION="$UI_SELECTION"
+          if ! [[ "$SELECTION" =~ ^-only-testing:DaysCamUITests/[A-Za-z0-9_]+(\ -only-testing:DaysCamUITests/[A-Za-z0-9_]+)*$ ]]; then
+            echo "::error::The plan job gave this shard no usable test list: '$SELECTION'"
+            exit 1
+          fi
+          RETRY="-retry-tests-on-failure -test-iterations 2"
         fi
-        # SELECTION is a list of flags without spaces inside, so word splitting is intended.
+        # SELECTION and RETRY are lists of flags without spaces inside, so word splitting is intended.
         # shellcheck disable=SC2086
         xcodebuild test-without-building \
           -project DaysCam.xcodeproj \
@@ -171,6 +285,7 @@ jobs:
           -destination "id=${{ steps.simulator.outputs.udid }}" \
           -derivedDataPath build \
           $SELECTION \
+          $RETRY \
           -resultBundlePath build/DaysCam.xcresult \
           CODE_SIGNING_ALLOWED=NO
 
@@ -183,6 +298,32 @@ jobs:
         name: DaysCam-${{ matrix.suite }}.xcresult
         path: build/DaysCam.xcresult
         if-no-files-found: ignore
+
+    # Runs after a failed Test step too, so a shard that fails still reports what it measured.
+    # A problem here only warns: it must not turn a passing shard red.
+    - name: Report retried tests and measure timings
+      if: always() && matrix.suite != 'unit'
+      run: |
+        if [ ! -d build/DaysCam.xcresult ]; then
+          echo "沒有 \`DaysCam.xcresult\`（測試沒有開始），沒有計時。" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        python3 scripts/ui-test-results.py \
+          --xcresult build/DaysCam.xcresult \
+          --timings-out "$RUNNER_TEMP/ui-timings-${{ matrix.suite }}.json" \
+          --summary "$GITHUB_STEP_SUMMARY" \
+          || echo "::warning::Could not read test results from build/DaysCam.xcresult; this shard contributes no timings"
+
+    - name: Upload shard timings
+      if: always() && matrix.suite != 'unit'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ui-timings-${{ matrix.suite }}
+        path: ${{ runner.temp }}/ui-timings-${{ matrix.suite }}.json
+        if-no-files-found: ignore
+        # A re-run of this shard replaces its earlier upload.
+        overwrite: true
+        retention-days: 7
 
   # Verification only (`simulate` input): stands in for a failed or cancelled shard on a Linux runner.
   selftest:
@@ -224,3 +365,51 @@ jobs:
         HEAD_SHA: ${{ github.sha }}
         SIMULATED: ${{ github.event_name != 'schedule' }}
       run: scripts/nightly-report.sh
+
+  # Merges what the shards measured into the timings this run was planned with and uploads the
+  # result as `ui-test-timings`, which the next run's `plan` picks up. Classes whose shard was
+  # cancelled or died keep their old value; nothing is uploaded when no shard produced results.
+  timings:
+    name: update UI timings
+    needs: [plan, build]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Download shard timings
+      # No shard may have uploaded anything (all cancelled); the merge step handles an empty directory.
+      continue-on-error: true
+      uses: actions/download-artifact@v4
+      with:
+        pattern: ui-timings-*
+        path: ${{ runner.temp }}/measured
+        merge-multiple: true
+
+    - name: Merge timings
+      id: merge
+      env:
+        PLAN: ${{ needs.plan.outputs.plan }}
+        BASE: ${{ needs.plan.outputs.timings }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/measured"
+        printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+        printf '%s' "$BASE" > "$RUNNER_TEMP/base.json"
+        python3 scripts/ui-test-merge-timings.py \
+          --base "$RUNNER_TEMP/base.json" \
+          --plan "$RUNNER_TEMP/plan.json" \
+          --measured-dir "$RUNNER_TEMP/measured" \
+          --out "$RUNNER_TEMP/ui-test-timings.json" \
+          --summary "$GITHUB_STEP_SUMMARY" | tee -a "$GITHUB_OUTPUT"
+
+    - name: Upload merged timings
+      if: steps.merge.outputs.shards_with_data != '0'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ui-test-timings
+        path: ${{ runner.temp }}/ui-test-timings.json
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 90

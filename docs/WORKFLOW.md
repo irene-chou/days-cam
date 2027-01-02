@@ -65,6 +65,8 @@ xcodegen generate && \
     -only-testing:DaysCamTests/<相關測試class> test
 ```
 
+CI 的 UI 分片（`swift.yml`，#824）：失敗的 UI 測試會在同一個 job 內重試一次（單元測試不重試）；重試後通過的 job 照常成功，該測試列在 job summary 的「重試後通過」，那份清單就是不穩定的測試，Lead 巡檢看到就另開卡修。分片計時每次執行自動更新：`plan` job 用上一次執行留下的 `ui-test-timings` artifact 排四片，`timings` job 把這次各片實測合併後再上傳，並在 run summary 列出各片預估與實測；`scripts/ui-test-timings.json` 只是抓不到 artifact 時的備用，不需要人工更新。「重跑失敗的 job」不會重排分片，重跑的那片內容與第一次相同。
+
 ### 字型授權致謝（Settings.bundle）
 
 iOS「設定」→ DaysCam →「致謝」→「字型授權」由 `DaysCam/Resources/Settings.bundle` 提供，plist 由 `FontLicenseModel` 產生並 commit。改了字型清單（`FontCatalog`）或 `DaysCam/Resources/FontLicenses/` 任一檔後，在 repo 根目錄重跑：
