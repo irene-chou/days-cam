@@ -323,6 +323,18 @@ final class PhotoDetailUITests: XCTestCase {
                        "\(message): width \(width), 1× \(base)", file: file, line: line)
     }
 
+    /// Waits until the photo is more than `factor` times `base` wide.
+    private func waitForWidth(above factor: CGFloat, of base: CGFloat, _ message: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(6)
+        var width = image.frame.width
+        while width <= base * factor, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.25)
+            width = image.frame.width
+        }
+        XCTAssertGreaterThan(width, base * factor, "\(message): width \(width), 1× \(base)", file: file, line: line)
+    }
+
     /// The photo's page between the bars: a pinch on it starts and ends
     /// inside the page, whatever the zoom.
     private var zoomArea: XCUIElement { element("photoDetailZoomArea") }
@@ -343,9 +355,12 @@ final class PhotoDetailUITests: XCTestCase {
         openViewer(cell: 4)
         waitForTitle(containing: "第 10 天")
         let fit = image.frame
-        image.pinch(withScale: 1.8, velocity: 2)
-        Thread.sleep(forTimeInterval: 1)
-        XCTAssertGreaterThan(image.frame.width, fit.width * 1.2, "#788-1 larger than 1×: \(image.frame) from \(fit)")
+        // A wide, slow pinch (#835). XCUITest's fingers go from 14pt apart to
+        // 14pt × scale, and the zoom only counts what they travel while the
+        // app is responsive: a 1.8× pinch lasts a second, and a main-thread
+        // stall of that long on a slow runner left the photo at exactly 1×.
+        zoomArea.pinch(withScale: 4, velocity: 1)
+        waitForWidth(above: 1.2, of: fit.width, "#788-1 larger than 1×")
         XCTAssertLessThanOrEqual(image.frame.width, fit.width * 4.04, "#788-1 at most 4×")
         zoomArea.pinch(withScale: 6, velocity: 6)
         zoomArea.pinch(withScale: 6, velocity: 6)
