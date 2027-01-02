@@ -54,7 +54,7 @@ description: 擔任 DaysCam 專案 Lead：巡檢 GitHub、撿任務卡實作、�
   - **一次做到底**：不要做完實作就停下來等調度。自驗完成後，下列都成立就自己接著做 §2-5 轉 ready、§3 跟 review、§4 留 gate 核對，全部做完才結束：最新 commit 的驗收測試全過且不是在超載時跑的、驗收表除了 B／B′ 待人類的項目都驗到了、PR 內文與實際結果一致、沒有被權限擋下後繞過的動作。有一條不成立就維持 draft，把原因寫在 PR 留言後結束。
   - 每完成一個階段（draft PR 開好、自驗完成、轉 ready、gate 核對、被擋下）就在 PR 留一則簡短留言；調度只讀 PR，不讀 session 輸出。
   - 被權限擋住的指令不繞過，寫進 PR 留言與最後回報。
-- 既有失敗（不算本 PR）：看 open issue 標 `bug` 的「main 既有失敗」（目前 #417、#418、#427）；新發現先在 main 重跑同一組確認，再另開 issue。
+- 既有失敗（不算本 PR）：先看開著的「main 每晚測試失敗」issue（每晚 CI 自動開，見 WORKFLOW「開發」第 6 點）；再看 open issue 標 `bug` 的「main 既有失敗」（目前 #417、#418、#427）；新發現先在 main 重跑同一組確認，再另開 issue。
 - commit 結尾 `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`；PR 內文結尾 `🤖 Generated with [Claude Code](https://claude.com/claude-code)`。
 - rebase 後 `git push --force-with-lease`；`qa-screenshots` 孤兒分支永不 force push、永不合併。
 

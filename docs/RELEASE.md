@@ -15,7 +15,7 @@
 
 ## 建置與上傳
 
-版本規則：功能升次版、修正升修訂版，`CURRENT_PROJECT_VERSION` 每個新版本從 1 開始（升版 PR 一併歸 1），同一版本重新上傳才 +1。改版號或 build 號一律開 `release/<版本>-<build 號>` 分支（例如 `release/2.1.0-1`、`release/2.0.0-2`），CI 只對 `release/` 前綴跑全套測試（使用者 2026-11-27 指示）。升版 PR 內文必附「此版本的新增功能」段落（繁中、給使用者看的 App Store「新功能」文案，≤4000 字，一行一項、不寫卡號與技術細節），人類直接貼到 App Store Connect（使用者 2026-10-23 指示）。送審前用 Organizer 的 Generate Privacy Report 核對 `PrivacyInfo.xcprivacy`（只申報 UserDefaults CA92.1、FileTimestamp C617.1），多出別的類別交 Lead 改程式。
+版本規則：功能升次版、修正升修訂版，`CURRENT_PROJECT_VERSION` 每個新版本從 1 開始（升版 PR 一併歸 1），同一版本重新上傳才 +1。改版號或 build 號一律開 `release/<版本>-<build 號>` 分支（例如 `release/2.1.0-1`、`release/2.0.0-2`），PR 的 CI 只對 `release/` 前綴跑全套測試（使用者 2026-11-27 指示）；另外每晚對 `main` 跑一次完整測試，失敗自動開 `bug` issue「main 每晚測試失敗」（見 [WORKFLOW](WORKFLOW.md#開發) 第 6 點），切 release 分支前先看有沒有這張開著。升版 PR 內文必附「此版本的新增功能」段落（繁中、給使用者看的 App Store「新功能」文案，≤4000 字，一行一項、不寫卡號與技術細節），人類直接貼到 App Store Connect（使用者 2026-10-23 指示）。送審前用 Organizer 的 Generate Privacy Report 核對 `PrivacyInfo.xcprivacy`（只申報 UserDefaults CA92.1、FileTimestamp C617.1），多出別的類別交 Lead 改程式。
 
 **release 分支切出來就凍結**（人類 2027-01-02 裁定）。發出去的必須是 CI 測過的那一個 commit，而且發版期間 `main` 照常合併、不讓 CI 重跑：
 
