@@ -17,33 +17,45 @@ struct BatchExportSheet: View {
     /// The carousel's share of the sheet width (D8 `.car{width:62%}`).
     static let carouselWidthRatio: CGFloat = 0.62
 
-    /// The preview's share of the screen height.
+    /// The preview's share of the tallest the sheet can be.
     static let previewDetent: CGFloat = 0.85
 
-    /// The carousel's box: 62% of the content width at 3:4, shorter when the
-    /// rest of the preview (`reserved` points) would not fit the sheet
-    /// otherwise, as on an iPhone SE (#679).
-    static func carouselSize(reserved: CGFloat) -> CGSize {
-        let width = ((UIScreen.main.bounds.width - 40) * carouselWidthRatio).rounded()
-        let room = (UIScreen.main.bounds.height * previewDetent - reserved).rounded(.down)
-        let height = min((width * 4 / 3).rounded(), room)
-        return CGSize(width: min(width, (height * 3 / 4).rounded()), height: height)
+    /// The preview's sheet is not shorter than this where the screen has the
+    /// room: an iPhone SE's 85% is 541pt, which leaves the photo 135pt beside
+    /// the two-line note, the skip line and ‹ i／M › (#820).
+    static let previewMinHeight: CGFloat = 580
+
+    /// `previewDetent` of the tallest sheet, or `previewMinHeight` if that is more.
+    private struct PreviewDetent: CustomPresentationDetent {
+        static func height(in context: Context) -> CGFloat? {
+            max(context.maxDetentValue * BatchExportSheet.previewDetent,
+                min(context.maxDetentValue, BatchExportSheet.previewMinHeight))
+        }
     }
 
-    /// Everything on the preview but the carousel's image, roughly: the
-    /// padding, title, buttons and text options, plus ‹ i／M › and the skip
-    /// line when shown (the batch note wraps to two lines on an SE).
-    private var carouselSize: CGSize {
-        let reserved: CGFloat = 300 + (model.exportable.count > 1 ? 52 : 0) + (model.skippedMessage == nil ? 0 : 44)
-        return Self.carouselSize(reserved: reserved)
+    /// The carousel's photo at its largest: 62% of the content width at 3:4.
+    static var carouselMaxSize: CGSize {
+        let width = ((UIScreen.main.bounds.width - 40) * carouselWidthRatio).rounded()
+        return CGSize(width: width, height: (width * 4 / 3).rounded())
     }
+
+    /// The carousel's photo is not drawn shorter than this: the marking
+    /// would be too small to read (#820).
+    static let carouselMinHeight: CGFloat = 160
+
+    /// The height the layout gave the carousel's photo, 0 before the first layout.
+    @State private var carouselHeight: CGFloat = 0
 
     var body: some View {
-        content
-            .padding(.horizontal, 20)
-            .padding(.top, 24)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // The sheet's own size whatever the content asks for, so content that
+        // does not fit shows as outside `batchExportSheet` (#820).
+        Color.clear
+            .overlay(alignment: .top) {
+                content
+                    .padding(.horizontal, 20)
+                    .padding(.top, 24)
+                    .padding(.bottom, 12)
+            }
             .background(CameraTheme.background.ignoresSafeArea())
             .presentationDetents(detents)
             .presentationDragIndicator(model.phase == .preview ? .visible : .hidden)
@@ -57,7 +69,7 @@ struct BatchExportSheet: View {
     }
 
     private var detents: Set<PresentationDetent> {
-        model.phase == .preview ? [.fraction(Self.previewDetent)] : [.height(250)]
+        model.phase == .preview ? [.custom(PreviewDetent.self)] : [.height(250)]
     }
 
     @ViewBuilder
@@ -71,6 +83,9 @@ struct BatchExportSheet: View {
 
     // MARK: - Preview (FR-22.5, FR-22.6)
 
+    /// Everything but the carousel's photo keeps its own height; the photo
+    /// takes the room that is left, up to `carouselMaxSize`, so the whole
+    /// preview fits the sheet on an iPhone SE too (#820).
     private var preview: some View {
         VStack(spacing: 12) {
             VStack(spacing: 6) {
@@ -93,7 +108,8 @@ struct BatchExportSheet: View {
             .multilineTextAlignment(.center)
             carousel
             textOptions
-            Spacer(minLength: 0)
+            // Takes what is left only after the carousel has had its share.
+            Spacer(minLength: 0).layoutPriority(-1)
             primaryButton(model.exportButtonTitle, identifier: "batchExportStartButton") { model.start() }
             secondaryButton("取消", identifier: "batchExportCancelButton") { model.cancel() }
         }
@@ -115,7 +131,10 @@ struct BatchExportSheet: View {
                         .shadow(color: Color.black.opacity(0.15), radius: 8, x: 0, y: 6)
                 }
             }
-            .frame(width: carouselSize.width, height: carouselSize.height)
+            .frame(maxWidth: Self.carouselMaxSize.width,
+                   minHeight: Self.carouselMinHeight, maxHeight: Self.carouselMaxSize.height)
+            .aspectRatio(3 / 4, contentMode: .fit)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { carouselHeight = $0 }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.previewPhoto.flatMap(model.overlayText(for:)) ?? "")
             .accessibilityIdentifier("batchExportPreview")
@@ -137,9 +156,11 @@ struct BatchExportSheet: View {
         }
         // Redrawn for another photo, when 文字樣式 changed the record, or on 隱藏文字.
         .task(id: PreviewKey(photoID: model.previewPhoto?.id, profile: model.profile,
-                             hidesText: model.hidesText, scale: displayScale)) {
-            guard let photo = model.previewPhoto else { return }
-            let side = carouselSize.height * displayScale
+                             hidesText: model.hidesText, scale: displayScale,
+                             height: carouselHeight)) {
+            // Read at the size it is drawn, once the layout has said what that is.
+            guard let photo = model.previewPhoto, carouselHeight > 0 else { return }
+            let side = carouselHeight * displayScale
             await previewLoader.load(subject: photo.id,
                                      updates: model.previewImageUpdates(for: photo,
                                                                         targetSize: CGSize(width: side, height: side)))
@@ -151,6 +172,7 @@ struct BatchExportSheet: View {
         let profile: CameraProfile?
         let hidesText: Bool
         let scale: CGFloat
+        let height: CGFloat
     }
 
     private var textOptions: some View {
