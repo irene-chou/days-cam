@@ -27,6 +27,8 @@ struct PhotoWallView: View {
     @State private var isSliding = false
     /// Height the comparison card takes from the top of the wall (#793).
     @State private var comparisonInset: CGFloat = 0
+    /// The wall keeps to the newest photo until something scrolls it (#827).
+    @State private var staysOnNewest = true
 
     static let columnSpacing: CGFloat = 2
     static let columnCount = 3
@@ -285,6 +287,7 @@ struct PhotoWallView: View {
                     // for the hidden card ticks a photo (#793).
                     .frame(minHeight: max(0, proxy.size.height - (showsComparisonSlot ? comparisonInset : 0)),
                            alignment: .top)
+                    .id(Self.contentID)
                     .gesture(WallSlideGesture(isEnabled: model.isSelecting, space: .named(Self.viewportSpace),
                                               canBegin: { [slide, model] point in
                                                   slide.index(at: point, in: model.photoIDs, tolerance: side) != nil
@@ -293,6 +296,21 @@ struct PhotoWallView: View {
                     })
                 }
                 .defaultScrollAnchor(.bottom)
+                // The anchor alone now and then loses the bottom when the bars
+                // and the card's inset arrive after the first layout, leaving
+                // the wall on the oldest photo: put it back until the wall has
+                // been scrolled by a finger or an animation (#827).
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    Self.heightBelowViewport(contentHeight: geometry.contentSize.height,
+                                             offset: geometry.contentOffset.y,
+                                             containerHeight: geometry.containerSize.height,
+                                             insets: geometry.contentInsets)
+                } action: { _, below in
+                    if staysOnNewest, below > 1 { scroller.scrollTo(Self.contentID, anchor: .bottom) }
+                }
+                .onScrollPhaseChange { _, phase in
+                    if phase != .idle { staysOnNewest = false }
+                }
                 // The comparison card sits in the top inset, not above the
                 // scroll view, so the wall still opens on the newest photo.
                 // While selecting it is hidden but keeps its slot: a changing
@@ -321,6 +339,14 @@ struct PhotoWallView: View {
     }
 
     private static let viewportSpace = "photoWallViewport"
+    private static let contentID = "photoWallContent"
+
+    /// How much of the wall lies below the scroll view's bottom edge, in
+    /// whole points; zero or less when the wall is on its newest row (#827).
+    static func heightBelowViewport(contentHeight: CGFloat, offset: CGFloat,
+                                    containerHeight: CGFloat, insets: EdgeInsets) -> CGFloat {
+        (contentHeight - (offset + containerHeight + insets.top + insets.bottom)).rounded()
+    }
 
     /// The card's slot is in the top inset, shown or hidden by selection.
     private var showsComparisonSlot: Bool {
@@ -340,6 +366,8 @@ struct PhotoWallView: View {
         case let .began(point):
             guard let index = slide.index(at: point, in: model.photoIDs, tolerance: side) else { return false }
             isSliding = true
+            // The edge scrolling of a slide is the user's scrolling too (#827).
+            staysOnNewest = false
             slide.finger = point
             model.beginDrag(at: index)
             slide.startAutoScroll { [model] in

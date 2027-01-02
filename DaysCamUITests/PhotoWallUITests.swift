@@ -82,8 +82,24 @@ final class PhotoWallUITests: XCTestCase {
         let newest = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'photoDayLabel' AND label == '第 10 天'")).firstMatch
         XCTAssertTrue(newest.waitForExistence(timeout: 5), "7")
-        XCTAssertTrue(newest.isHittable || newest.frame.maxY <= app.frame.maxY, "7 the newest is on screen")
-        XCTAssertFalse(dayLabels().contains("前 50 天"), "7 the oldest is scrolled away")
+        // The label exists as soon as its cell is built, which can be before
+        // the wall has settled on the bottom: poll, with a limit, until the
+        // newest is on screen and the oldest is gone, then assert both (#827).
+        let oldest = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'photoDayLabel' AND label == '前 50 天'")).firstMatch
+        var newestFrame = CGRect.zero
+        var newestOnScreen = false
+        var oldestExists = true
+        let deadline = Date().addingTimeInterval(5)
+        repeat {
+            newestFrame = newest.exists ? newest.frame : .zero
+            newestOnScreen = !newestFrame.isEmpty && app.frame.contains(newestFrame)
+            oldestExists = oldest.exists
+            if newestOnScreen && !oldestExists { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        } while Date() < deadline
+        XCTAssertTrue(newestOnScreen, "7 the newest is on screen: \(newestFrame) in \(app.frame)")
+        XCTAssertFalse(oldestExists, "7 the oldest is scrolled away")
     }
 
     /// 11: the menu offers the two record actions and nothing else.
